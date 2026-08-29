@@ -95,7 +95,7 @@ export function createChoreo(
       }
       const changed = ncolsFor(w) !== lastNcols
       lastNcols = ncolsFor(w)
-      layoutRef.current = computeLayout(w, h)
+      layoutRef.current = computeLayout(w, h, S.poolArr.length)
       onCycleH(layoutRef.current.cycleH)
       // slot widths / pitch changed → the per-plane boundW cache is stale
       for (const m of planes) m.userData.bw = undefined

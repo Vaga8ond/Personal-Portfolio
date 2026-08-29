@@ -9,9 +9,10 @@ import {
   SIDE_MARGIN,
 } from "./layout"
 
-// computeLayout is a pure function of (vw, vh, WALL_SEED): same input,
-// byte-identical lattice — the wall renders the same every visit. These
-// tests pin the structural invariants the tick loop silently assumes.
+// computeLayout is a pure function of (vw, vh, WALL_SEED, pool size):
+// same input, byte-identical lattice — the wall renders the same every
+// visit. These tests pin the structural invariants the tick loop
+// silently assumes.
 
 describe("ncolsFor", () => {
   it("buckets 2 / 3 / 4 columns", () => {
@@ -113,5 +114,31 @@ describe("computeLayout", () => {
     expect(M.ncols).toBe(2)
     expect(M.count).toBeLessThanOrEqual(20)
     expect(Number.isFinite(M.slots[0].depth)).toBe(true)
+  })
+})
+
+describe("computeLayout pool cap", () => {
+  it("caps the lattice to the pool for every pool size — never empty, never over", () => {
+    for (let poolN = 1; poolN <= 90; poolN++) {
+      const L = computeLayout(1440, 900, poolN)
+      expect(L.count).toBeGreaterThan(0)
+      expect(L.count).toBeLessThanOrEqual(poolN)
+      // cut stays row-aligned (or a partial FIRST row for tiny pools)
+      expect(L.rowN).toBe(L.slots[L.count - 1].row + 1)
+    }
+  })
+
+  it("mobile cap stacks with the pool cap", () => {
+    for (let poolN = 1; poolN <= 25; poolN++) {
+      const M = computeLayout(375, 700, poolN)
+      expect(M.count).toBeGreaterThan(0)
+      expect(M.count).toBeLessThanOrEqual(Math.min(20, poolN))
+    }
+  })
+
+  it("poolN=0 stays uncapped — full desktop budget", () => {
+    const L = computeLayout(1440, 900, 0)
+    expect(L.count).toBeGreaterThan(36)
+    expect(L.count).toBeLessThanOrEqual(92)
   })
 })

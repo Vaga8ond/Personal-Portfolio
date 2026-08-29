@@ -1,7 +1,7 @@
-// Photo manifest builder — the EXISTING web set in public/photos/ is the
-// source of truth (2026-09: the photo/ originals pipeline was retired;
-// the curated web fulls define both the photo set and the clarity
-// standard — nothing is re-encoded from originals).
+// Photo manifest builder — public/photos/ web fulls are the source of
+// truth (regenerated 2026-10 from photo/ originals via raw-to-full.mjs;
+// raw-to-full owns the photo SET + clarity standard, this script derives
+// thumbs + manifest and never re-encodes fulls).
 //
 // Usage: pnpm photos
 //   - full:  <slug>-<NN>-f-<hash>.webp  = canonical photo (NEVER touched)
@@ -32,6 +32,8 @@ const SERIES = [
   { slug: "sichuan",   name: "SICHUAN",   category: "scenery", year: 2026 },
   { slug: "yunnan",    name: "YUNNAN",    category: "scenery", year: 2026 },
   { slug: "david-tao", name: "DAVID TAO", category: "live",    year: 2026 },
+  { slug: "anhui",     name: "ANHUI",     category: "scenery", year: 2026 },
+  { slug: "stars",     name: "STARS",     category: "scenery", year: 2026 },
 ]
 
 // reserved URL words that series/category slugs must never collide with

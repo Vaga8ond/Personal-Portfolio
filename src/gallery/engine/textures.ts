@@ -1,7 +1,7 @@
 import * as THREE from "three"
 import gsap from "gsap"
 import type { WallPhoto } from "../../shared"
-import { boundW } from "../layout"
+import { boundW, SLOT_COUNT } from "../layout"
 import { unisOf } from "../shaders"
 import type { EngineDeps, EngineState } from "./types"
 import type { SceneSystem } from "./scene"
@@ -43,7 +43,11 @@ export function createTextures(
     // memory stays bounded, (b) pre-upload new textures at idle, (c)
     // prefetch the photos the conveyor will need next — so binding
     // mid-scroll is always a cache hit.
-    const MAX_TEX = isCoarse ? 40 : 64
+    // cap must cover the SIMULTANEOUSLY BOUND set (SLOT_COUNT planes on
+    // desktop) + prefetch headroom — below that, eviction eats the entry
+    // a mid-bind plane is waiting on and handoff↔bindPlane↔ensureTex
+    // recurse to a stack overflow (the 90-slot wall vs MAX_TEX 64 hang)
+    const MAX_TEX = isCoarse ? 40 : SLOT_COUNT + PREFETCH
     const texAge = new Map<string, number>()
     let texClock = 0
     const warnedTex = new Set<string>() // dedupe per-key load warnings

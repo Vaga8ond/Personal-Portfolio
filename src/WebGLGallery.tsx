@@ -132,7 +132,7 @@ function WebGLGallery(
   const listModeRef = useRef(listMode)
   listModeRef.current = listMode
   const layoutRef = useRef<Layout>(
-    computeLayout(window.innerWidth, window.innerHeight),
+    computeLayout(window.innerWidth, window.innerHeight, pool.length),
   )
   const [cycleH, setCycleH] = useState(() => layoutRef.current.cycleH)
   const engineRef = useRef<EngineHandle | null>(null)

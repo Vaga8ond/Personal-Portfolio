@@ -7,7 +7,8 @@
  *  dynamically imported from ./WebGLGallery only when webglOk. */
 
 /** Deterministic wall seed — the first lap's shuffle must match the
- *  preloader's preload list (App reads the same constant via wallSequence). */
+ *  preloader's preload list (App computes the same first lap via
+ *  shuffled(WALL, WALL_SEED)). */
 export const WALL_SEED = 20260815
 
 // Plan B fallback: set false to skip the explode entirely (wall renders

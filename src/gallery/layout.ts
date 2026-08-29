@@ -3,12 +3,12 @@ import { WALL_SEED } from "../gallery-flags"
 // Pure layout math for the WebGL photo wall — NO three.js dependency
 // (types aside): deterministic collage lattice, responsive column
 // buckets, and the filmstrip size rule. Everything here is a pure
-// function of (vw, vh, seed) so the wall renders identically every
-// visit.
+// function of (vw, vh, seed, pool size) so the wall renders identically
+// every visit.
 
 // ── Layout constants (tunable) ──────────────────────────────────────────
-const ROWS = 9
-export const SLOT_COUNT = 4 * ROWS // max planes allocated; active = ncols × ROWS
+const ROWS = 23
+export const SLOT_COUNT = 4 * ROWS // plane pool capacity — must cover the desktop cap (90)
 export const NUM_CYCLES = 10 // scroll-spacer span (~ "endless")
 export const GAP = 24
 export const SIDE_MARGIN = 28
@@ -88,7 +88,10 @@ export function ncolsFor(vw: number) {
 export const wrapCoordOf = (v: number, half: number, ch: number) =>
   ((((v + half) % ch) + ch) % ch) - half
 
-export function computeLayout(vw: number, vh: number): Layout {
+// poolN caps the visible lattice to the photo pool (category filter):
+// every category page shows exactly its pool — zero wrap repeats. 0 =
+// uncapped (tests / pre-pool boot).
+export function computeLayout(vw: number, vh: number, poolN = 0): Layout {
   const ncols = ncolsFor(vw)
   // unit ≈ average photo width → ~4.2 slots per row desktop (RP mix);
   // PHOTO_SCALE shrinks photos ~20% → more slots per row (denser, fuller)
@@ -97,7 +100,8 @@ export function computeLayout(vw: number, vh: number): Layout {
   const halfSpread = (vw - SIDE_MARGIN * 2) / 2
   const budget = vw - SIDE_MARGIN * 2
   const hGap = Math.max(10, unit * COL_H_GAP)
-  const maxCount = ncols <= 2 ? 20 : 36 // mobile keeps the LRU headroom
+  const base = ncols <= 2 ? 20 : 90 // mobile keeps the LRU headroom
+  const maxCount = poolN > 0 ? Math.min(base, poolN) : base
   // seeded per-row budget factor → rows hold a varying 4–5 (RP rhythm);
   // phones clamp the floor so a row never degrades to a lone photo
   const rowBudget = (r: number) =>
@@ -176,6 +180,13 @@ export function computeLayout(vw: number, vh: number): Layout {
     if (acc > maxCount) break
     count = acc
     rowN = r + 1
+  }
+  // tiny pool: a single packed row can already overflow the cap — keep
+  // a PARTIAL first row (a 4-photo category = one row of 4) instead of
+  // an empty wall
+  if (count === 0) {
+    count = Math.min(maxCount, all.length)
+    rowN = all[count - 1].row + 1
   }
   const slots = all.slice(0, count)
   // y0 = centered row baseline + seeded stagger (needs rowN, so it is
