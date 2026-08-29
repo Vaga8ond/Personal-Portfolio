@@ -841,18 +841,30 @@ export default function App() {
     nav(`#/p/${wp.series.slug}/${wp.index + 1}`)
   }
   function closeProject() {
-    // Duration-0 swap from the SELECTED photo (user request 2026-08-29):
-    // canvas visible + unfly (the yoyo reverse re-forms the wall) + route
-    // back, one beat. Documented deviation from RP: RP glides the shared
-    // scroll axis to top first ONLY because its wall reads window scroll —
-    // ours keeps its own conveyor (wallY) and re-forms where it was, so
-    // the glide would just scroll the list under the user.
+    // Connective glide (user request 2026-08-29): browsing away from the
+    // landed photo, CLOSE first animates BACK to the landed section — the
+    // photo the reverse references — then the duration-0 swap hands over
+    // to the unfly reverse. RP glides to scroll 0 because its cover IS
+    // the landing photo; ours targets landingIdx*vh (deep links land
+    // anywhere). Already there → swap immediately.
     if (closingRef.current) return
     closingRef.current = true
-    setCanvasRetired(false)
-    galleryRef.current?.unfly()
-    nav(mainHref(route.cat, lastMainModeRef.current))
-    closingRef.current = false
+    const target = Math.max(0, route.photo - 1) * window.innerHeight
+    const swap = () => {
+      setCanvasRetired(false)
+      galleryRef.current?.unfly()
+      nav(mainHref(route.cat, lastMainModeRef.current))
+      closingRef.current = false
+    }
+    if (Math.abs(window.scrollY - target) < 2) {
+      swap()
+      return
+    }
+    lenisRef.current?.scrollTo(target, {
+      duration: 1.13,
+      easing: (t) => (t < 0.5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) / 2),
+    })
+    window.setTimeout(swap, 1150) // glide + ε — the hard-cut landing beat
   }
   function goToProjectImage(i: number) {
     if (projectSeries) nav(`#/p/${projectSeries.slug}/${i + 1}`)
