@@ -4,7 +4,7 @@ import type { Mode } from "../router"
 import type { CatFilter, Photo, Series } from "../shared"
 import NavBar from "../components/NavBar"
 import { Odometer, type OdometerHandle } from "../components/Odometer"
-import { DISPLAY, MONO, MetaRow } from "../ui"
+import { DISPLAY, MetaRow } from "../ui"
 
 // One photo inside its 100vh section (user request 2026-08 卡顿 fix):
 // memoized so the scroll-scrub's setProjectIndex re-renders only the
@@ -14,17 +14,11 @@ import { DISPLAY, MONO, MetaRow } from "../ui"
 const ProjectImg = memo(function ProjectImg({
   photo,
   name,
-  year,
   index,
-  total,
-  fg,
 }: {
   photo: Photo
   name: string
-  year: number
   index: number
-  total: number
-  fg: string
 }) {
   return (
     <div style={{ position: "relative", display: "flex" }}>
@@ -34,21 +28,14 @@ const ProjectImg = memo(function ProjectImg({
         alt={`${name} ${index + 1}`}
         loading="lazy"
         decoding="async"
-        style={{ background: "var(--bg-soft)" }}
-      />
-      <div
         style={{
-          position: "absolute",
-          bottom: 24,
-          left: 24,
-          ...MONO,
-          fontSize: 9,
-          color: fg,
-          opacity: 0.38,
+          // aspect guard (invisible at normal windows): if 85vw ever
+          // clamps a wide pano on a short-wide viewport, the box still
+          // hugs the photo's ratio instead of letterboxing gray bands
+          aspectRatio: `${photo.w} / ${photo.h}`,
+          background: "var(--bg-soft)",
         }}
-      >
-        {name} — {year} · {index + 1} / {total}
-      </div>
+      />
     </div>
   )
 })
@@ -190,10 +177,7 @@ export default function ProjectView({
             <ProjectImg
               photo={photo}
               name={projectSeries.name}
-              year={projectSeries.year}
               index={i}
-              total={projectImages.length}
-              fg={fg}
             />
           </div>
         ))}
@@ -230,7 +214,7 @@ export default function ProjectView({
                 height: 1,
                 background: fg,
                 opacity: i === projectIndex ? 1 : 0.22,
-                transition: "width 0.22s ease, opacity 0.22s ease",
+                transition: "width 0.3s ease, opacity 0.3s ease",
               }}
             />
           </button>

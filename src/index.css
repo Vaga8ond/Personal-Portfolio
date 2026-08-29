@@ -1,4 +1,8 @@
 @import 'tailwindcss';
+/* Tailwind is imported for its preflight (CSS reset) only — the app
+   styles via inline style objects + the component classes below, no
+   utility classes. Removing the import would change button/img UA
+   defaults (appearance, border, display). */
 
 /* ── Self-hosted fonts (latin subsets) ───────────────────────────────
    Replaces the Google Fonts @import chain — that was HTML→app.css→
@@ -90,17 +94,24 @@
    or the 1.93s visibility pop reads as a size jump. ≤600px: 90vw wide. */
 .project-img {
   display: block;
-  height: 70vh;
+  /* BOTH axes auto + max constraints: the box always hugs the photo's
+   * intrinsic ratio. An explicit height:70vh here made wide panos (2.35:1
+   * = 165vh wide) clamp at 85vw while height stayed 70vh → contain
+   * letterboxed gray --bg-soft bands on narrow windows (user request
+   * 2026-09: only 2.35:1 photos had 灰边) */
+  max-height: 70vh;
   width: auto;
+  height: auto;
   max-width: 85vw;
   object-fit: contain;
   background: var(--bg-soft);
+  /* edge definition: the margin reads as "print on wall", not an
+   * accidental gray frame (user request 2026-09 灰边) */
+  box-shadow: 0 30px 80px -12px rgb(0 0 0 / 0.25);
 }
 @media (max-width: 600px) {
   .project-img {
-    width: 90vw;
-    height: auto;
-    max-width: none;
+    max-width: 90vw;
   }
 }
 
@@ -146,9 +157,11 @@ body,
 }
 
 /* ── Custom blurred-dot cursor ─────────────────────────────────────── */
-html.cursor-none,
-html.cursor-none * {
-  cursor: none !important;
+/* the dot IS the cursor (user request 2026-09): native pointer hidden,
+   no hover ring */
+html.cursor-dot-active,
+html.cursor-dot-active * {
+  cursor: none;
 }
 .cursor-dot {
   position: fixed;
@@ -165,18 +178,6 @@ html.cursor-none * {
   pointer-events: none;
   z-index: 99999;
   will-change: transform;
-  /* morph easing ≈ power2.inOut (no linear) */
-  transition: width 0.28s cubic-bezier(0.45, 0, 0.55, 1),
-    height 0.28s cubic-bezier(0.45, 0, 0.55, 1),
-    margin 0.28s cubic-bezier(0.45, 0, 0.55, 1), background 0.28s cubic-bezier(0.45, 0, 0.55, 1),
-    border-width 0.28s cubic-bezier(0.45, 0, 0.55, 1);
-}
-.cursor-dot.cursor-hover {
-  width: 46px;
-  height: 46px;
-  margin: -23px 0 0 -23px;
-  background: transparent;
-  border: 1.5px solid #fff;
 }
 
 /* ── App chrome visibility rules (moved out of a JSX <style> block per
@@ -192,14 +193,6 @@ html.cursor-none * {
 }
 .intro-mobile {
   display: none;
-}
-@media (max-width: 600px) {
-  .intro-desktop {
-    display: none;
-  }
-  .intro-mobile {
-    display: flex;
-  }
 }
 @media (max-width: 600px) {
   .intro-desktop {

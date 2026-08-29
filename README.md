@@ -31,17 +31,12 @@ An infinite, scroll-driven photography portfolio. The gallery is a Three.js plan
 
 ## Photos: one command
 
-Originals live in `photo/` (git-ignored). `pnpm photos` → optimized WebP (`public/photos/`) + a regenerated manifest — wall, routes, project pages all read the manifest, nothing else to touch.
+The web set in `public/photos/` is the source of truth (2026-09: the `photo/` originals pipeline was retired — the curated web fulls define both the photo set and the clarity). `pnpm photos` → missing thumbs derived from their fulls + a regenerated manifest — wall, routes, project pages all read the manifest, nothing else to touch.
 
-```
-photo/
-  BEIJING/  SHANGHAI/  SICHUAN/  YUNNAN/  DT/   # one folder per series
-  avatar/                                        # INFO-page portrait
-```
-
-- **thumb** — 960px long edge · q78 → gallery wall
-- **full** — 2560px long edge · q80 (q85 for the dark-stage live series) → project pages
-- EXIF orientation corrected, content-hashed names (immutable caching), stale outputs pruned
+- **full** — `<slug>-<NN>-f-<hash>.webp`, ≤2560px long edge → project pages (never re-encoded)
+- **thumb** — 960px long edge · q78, derived from its full → gallery wall
+- Adding photos: drop a full into `public/photos/` as `<slug>-<NN>-f-<8hex>.webp` and run `pnpm photos`
+- Orphaned thumbs (full deleted) are pruned — a full can never be rebuilt from a 960px thumb without upscaling
 
 ## Quick start
 
@@ -49,7 +44,7 @@ photo/
 pnpm install
 pnpm dev      # http://localhost:8443 (respects $PORT)
 pnpm build    # production build → dist/
-pnpm photos   # regenerate web derivatives + manifest from photo/
+pnpm photos   # derive missing thumbs + regenerate the manifest
 ```
 
 Requires Node ≥ 22.12 / pnpm (`.mise.toml`).
@@ -59,20 +54,27 @@ Requires Node ≥ 22.12 / pnpm (`.mise.toml`).
 ```
 src/
   App.tsx           # views: preloader / main / project, transitions, chrome
-  WebGLGallery.tsx  # Three.js conveyor: layout, bend, wrap-rebind, raycast
+  WebGLGallery.tsx  # Three.js conveyor: bend, wrap-rebind, raycast, waves
+  gallery/
+    layout.ts       # pure lattice/strip math (no three.js) — tested
+    roster.ts       # pure wave-roster classification — tested
+    shaders.ts      # onBeforeCompile GLSL injection (RP shader channels)
+  gallery-flags.ts  # module-scope flags (wall seed, intro switches)
   router.ts         # hash router (category filters, series deep links)
   shared.ts         # wall model derived from the manifest
   photo-manifest.ts # AUTO-GENERATED — do not edit
+  components/       # NavBar, Odometer, HoverPanel, FilterWords, Chars
+  views/            # ProjectView, InfoOverlay
 scripts/photos.mjs  # photo pipeline (sharp)
 docs/
   animation-spec.md # animation spec, decompiled grammar records (Chinese)
 ```
 
-Key knobs live at the top of `src/WebGLGallery.tsx`: `CURVE`, `VEL_TILT`, `MAX_TILT`, `ROW_VEL`, `NUM_CYCLES`, `INTRO_EXPLODE`.
+Key knobs: `src/gallery/layout.ts` (`CURVE`, `PHOTO_SCALE`, `ROW_PITCH`, `GAP`, `SLOT_COUNT`), `src/gallery-flags.ts` (`WALL_SEED`, `INTRO_EXPLODE`, `WALL_FLY`), `src/WebGLGallery.tsx` (wave clock `RP_DUR`/`RP_EASE`, texture-cache `MAX_TEX`).
 
 ## Deploying
 
-Push to `main` → Vercel builds → custom domain. Hash routing keeps every deep link (`#/p/david-tao/9`) working on any static host, zero server config.
+Push to `main` → Vercel builds → custom domain. Hash routing means zero server config — deep links (`#/p/david-tao/9`) work for navigation and sharing; by design, a page refresh always returns to the overview wall (see `forceOverviewOnLoad` in `router.ts`).
 
 ## License
 

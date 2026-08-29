@@ -1,19 +1,20 @@
 <!doctype html>
-<html lang="<!-- figma:lang -->">
+<html lang="en">
   <head>
-    <!-- figma:head-start -->
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <meta name="description" content="Spike's portfolio — street, scenery and live photography." />
+    <meta property="og:title" content="Spike Hu — Photography" />
+    <meta property="og:description" content="Spike's portfolio — street, scenery and live photography." />
+    <link rel="icon" href="/favicon.svg" />
+    <title>Spike Hu — Photography</title>
     <script>
-      /* First-paint theme: mirrors main.tsx's logic (localStorage "theme",
-       default "light" — NOT prefers-color-scheme) but runs before ANY
-       network wait, closing the white-flash window for dark-theme
-       return visitors on slow connections. The html background holds
-       the viewport until the CSS arrives. */
-      ;(function () {
+      // Sync data-theme BEFORE first paint — no flash of wrong theme.
+      ;(() => {
         try {
-          var dark = (localStorage.getItem('theme') || 'light') === 'dark'
           var d = document.documentElement
+          var s = localStorage.getItem('theme') || 'light' // default light, NOT prefers-color-scheme
+          var dark = s === 'dark'
           d.dataset.theme = dark ? 'dark' : 'light'
           d.style.background = dark ? '#080808' : '#fefefe'
           d.style.colorScheme = dark ? 'dark' : 'light'
@@ -24,27 +25,11 @@
         } catch (e) {}
       })()
     </script>
-    <link
-      rel="preload"
-      href="/fonts/space-grotesk-latin-700-normal.woff2"
-      as="font"
-      type="font/woff2"
-      crossorigin
-    />
-    <link
-      rel="preload"
-      href="/fonts/ibm-plex-mono-latin-500-normal.woff2"
-      as="font"
-      type="font/woff2"
-      crossorigin
-    />
-    <title><!-- figma:title --></title>
-    <!-- figma:head-end -->
+    <link rel="preload" href="/fonts/space-grotesk-latin-700-normal.woff2" as="font" type="font/woff2" crossorigin />
+    <link rel="preload" href="/fonts/ibm-plex-mono-latin-500-normal.woff2" as="font" type="font/woff2" crossorigin />
   </head>
   <body>
-    <!-- figma:body-start -->
     <div id="root"></div>
     <script type="module" src="/src/main.tsx"></script>
-    <!-- figma:body-end -->
   </body>
 </html>

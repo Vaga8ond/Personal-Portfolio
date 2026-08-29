@@ -31,17 +31,12 @@
 
 ## 照片：一条命令
 
-原图在 `photo/`（git 忽略）。`pnpm photos` → 优化后的 WebP（`public/photos/`）+ 重新生成的清单——墙、路由、项目页全部读清单，无需改动其他。
+`public/photos/` 里的 web 图即事实源（2026-09：`photo/` 原图管线已退役——精选后的 web 全图同时定义照片集合与清晰度标准）。`pnpm photos` → 缺失的 thumb 从对应 full 派生 + 重新生成清单——墙、路由、项目页全部读清单，无需改动其他。
 
-```
-photo/
-  BEIJING/  SHANGHAI/  SICHUAN/  YUNNAN/  DT/   # 每个系列一个文件夹
-  avatar/                                        # INFO 页肖像
-```
-
-- **thumb** — 长边 960px · q78 → 画廊墙
-- **full** — 长边 2560px · q80（暗光演出系列 q85）→ 项目页
-- EXIF 方向校正、内容哈希文件名（不可变缓存）、陈旧产物自动清理
+- **full** — `<slug>-<NN>-f-<hash>.webp`，长边 ≤2560px → 项目页（永不重编码）
+- **thumb** — 长边 960px · q78，从对应 full 派生 → 画廊墙
+- 加照片：往 `public/photos/` 放一张 `<slug>-<NN>-f-<8位十六进制>.webp` 的 full，然后 `pnpm photos`
+- 孤儿 thumb（对应 full 已删）会被清理——960px thumb 无法不放大地还原 full
 
 ## 快速开始
 
@@ -49,7 +44,7 @@ photo/
 pnpm install
 pnpm dev      # http://localhost:8443（遵循 $PORT）
 pnpm build    # 生产构建 → dist/
-pnpm photos   # 从 photo/ 重新生成 web 衍生图 + 清单
+pnpm photos   # 派生缺失的 thumb + 重新生成清单
 ```
 
 需要 Node ≥ 22.12 / pnpm（`.mise.toml`）。
@@ -59,20 +54,27 @@ pnpm photos   # 从 photo/ 重新生成 web 衍生图 + 清单
 ```
 src/
   App.tsx           # 视图：预加载 / 主视图 / 项目页，过渡与页面框架
-  WebGLGallery.tsx  # Three.js 传送带：布局、弯曲、绕回重绑、射线拾取
+  WebGLGallery.tsx  # Three.js 传送带：弯曲、绕回重绑、射线拾取、波形
+  gallery/
+    layout.ts       # 纯布局数学（不依赖 three.js）——已测
+    roster.ts       # 纯波形花名册分类——已测
+    shaders.ts      # onBeforeCompile GLSL 注入（RP 着色器通道）
+  gallery-flags.ts  # 模块级旗标（墙种子、开场开关）
   router.ts         # hash 路由（分类筛选、系列深链）
   shared.ts         # 由清单派生的墙模型
   photo-manifest.ts # 自动生成——请勿手改
+  components/       # NavBar、Odometer、HoverPanel、FilterWords、Chars
+  views/            # ProjectView、InfoOverlay
 scripts/photos.mjs  # 照片管线（sharp）
 docs/
   animation-spec.md # 动画规格与反编译语法记录
 ```
 
-核心旋钮在 `src/WebGLGallery.tsx` 顶部：`CURVE`、`VEL_TILT`、`MAX_TILT`、`ROW_VEL`、`NUM_CYCLES`、`INTRO_EXPLODE`。
+核心旋钮：`src/gallery/layout.ts`（`CURVE`、`PHOTO_SCALE`、`ROW_PITCH`、`GAP`、`SLOT_COUNT`）、`src/gallery-flags.ts`（`WALL_SEED`、`INTRO_EXPLODE`、`WALL_FLY`）、`src/WebGLGallery.tsx`（波形时钟 `RP_DUR`/`RP_EASE`、纹理缓存 `MAX_TEX`）。
 
 ## 部署
 
-推送到 `main` → Vercel 构建 → 自定义域名。hash 路由让所有深链（`#/p/david-tao/9`）在任意静态托管上直接可用，零服务端配置。
+推送到 `main` → Vercel 构建 → 自定义域名。hash 路由零服务端配置——深链（`#/p/david-tao/9`）在导航与分享中可用；按设计，刷新页面总是回到 overview 主墙（见 `router.ts` 的 `forceOverviewOnLoad`）。
 
 ## 许可
 

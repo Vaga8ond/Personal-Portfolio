@@ -90,6 +90,24 @@ const WEBGL_OK = (() => {
 const LAP0 = shuffled(WALL, WALL_SEED)
 const HERO_CHIP = LAP0[0].photo.thumb
 
+// Full-photo warm cache (user request 2026-09: entry 抽一下 fix) — fetch +
+// decode a full webp exactly once; repeat callers share the pending
+// promise, and the DOM <img> later hits the HTTP/decode cache for free.
+const fullWarms = new Map<string, Promise<void>>()
+const warmFull = (src: string): Promise<void> => {
+  let p = fullWarms.get(src)
+  if (!p) {
+    p = new Promise<void>((resolve) => {
+      const img = new Image()
+      img.onload = () => img.decode().then(resolve, resolve)
+      img.onerror = () => resolve
+      img.src = src
+    })
+    fullWarms.set(src, p)
+  }
+  return p
+}
+
 // Intro choreography clock — single source for BOTH the text grammar and
 // the counter envelope: sub lines rise from SUB_START, the last one lands
 // at SUB_START + SUB_STEP + SUB_DUR = 1.25s; the counter roll-up is
@@ -150,6 +168,15 @@ export default function App() {
   const footerOdomRef = useRef<OdometerHandle>(null)
   const projectOdomRef = useRef<OdometerHandle>(null)
   const projectIdxRef = useRef(0)
+  // entry-time landing section (0-based) — the photo the RP reverse
+  // flight references. route.photo canNOT be used for the close glide:
+  // dot-nav clicks are real navigations and move it, which skipped the
+  // glide-back and hard-cut the exit (user request 2026-09).
+  const landingIdxRef = useRef(0)
+  // decode promise of the photo the flight is landing on — heroIn's
+  // visibility flip holds until it resolves (capped) so the canvas thumb
+  // hands over to the DOM original in a single beat, no mid-swap pop
+  const landingFullRef = useRef<Promise<void> | null>(null)
   // RP persistent-canvas seam (2026-08): the project overlay mounts OVER
   // the never-unmounted wall — pvHeroIn gates the 1.93s hero reveal +
   // lenis unlock, canvasRetired flips the canvas visibility:hidden on
@@ -267,8 +294,32 @@ export default function App() {
       setCanvasRetired(false)
       return
     }
-    const t = window.setTimeout(() => setPvHeroIn(true), 1930)
-    return () => window.clearTimeout(t)
+    // +1.93s beat, decode-gated (user request 2026-09: entry 抽一下) —
+    // if the landing full hasn't decoded by the beat, hold the flip
+    // (max +2.5s) so canvas thumb → DOM original swaps in ONE beat;
+    // the cap keeps slow networks revealing instead of holding forever.
+    let revealed = false
+    const t0 = performance.now()
+    const reveal = () => {
+      if (!revealed) {
+        revealed = true
+        setPvHeroIn(true)
+      }
+    }
+    const timers = [
+      window.setTimeout(reveal, 1930),
+      window.setTimeout(reveal, 1930 + 2500),
+    ]
+    landingFullRef.current?.then(() => {
+      if (revealed) return
+      timers.push(
+        window.setTimeout(reveal, Math.max(0, 1930 - (performance.now() - t0))),
+      )
+    })
+    return () => {
+      timers.forEach((id) => window.clearTimeout(id))
+      revealed = true
+    }
   }, [view])
 
   // first scroll inside the project retires the wall (RP scroll handler:
@@ -762,6 +813,7 @@ export default function App() {
       force: true,
     })
     projectIdxRef.current = startIdx
+    landingIdxRef.current = startIdx
     setProjectIndex(startIdx)
     projectOdomRef.current?.raw(startIdx + 1)
 
@@ -783,7 +835,11 @@ export default function App() {
           scrollTrigger: {
             trigger: img,
             start: "top 80%",
-            toggleActions: "play none none reverse",
+            // play/reverse on BOTH edges (user request 2026-09: 上滑也要有
+            // 动画) — photos fade in entering from either direction and
+            // fade out leaving either way; the single-direction default
+            // left up-scroll entries statically revealed.
+            toggleActions: "play reverse play reverse",
           },
         })
       })
@@ -796,6 +852,12 @@ export default function App() {
           if (intIdx !== projectIdxRef.current) {
             projectIdxRef.current = intIdx
             setProjectIndex(intIdx)
+            // ±1 neighborhood prefetch (user request 2026-09) — scrolling
+            // never lands on an undecoded photo
+            ;[intIdx - 1, intIdx + 1].forEach((i) => {
+              const p = projectImages[i]
+              if (p) warmFull(p.full)
+            })
             // RP scroll grammar: each crossing tweens the digits toward
             // the target (0.8s power2.out inside Odometer.to) — not a
             // per-frame raw write
@@ -817,19 +879,35 @@ export default function App() {
     if (view !== "project" || !projectSeries || !projectImages.length) return
     const idx = Math.min(Math.max(0, route.photo - 1), projectImages.length - 1)
     if (idx !== projectIdxRef.current) {
+      // duration scales with hop distance (user request 2026-09: fixed
+      // 1.6s made multi-photo jumps a blur — perceived speed is
+      // distance/time, so long hops buy time: ≈0.45s per photo + 0.5s
+      // base, capped at 3s so a cross-gallery leap never drags).
+      const dist = Math.abs(idx - projectIdxRef.current)
       projectIdxRef.current = idx
       setProjectIndex(idx)
-      lenisRef.current?.scrollTo(idx * window.innerHeight, { duration: 1.2 })
+      ;[idx - 1, idx + 1].forEach((i) => {
+        const p = projectImages[i]
+        if (p) warmFull(p.full)
+      })
+      lenisRef.current?.scrollTo(idx * window.innerHeight, {
+        duration: Math.min(0.5 + dist * 0.45, 3),
+        easing: (t) =>
+          t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2,
+      })
     }
   }, [route.photo, view, projectSeries, projectImages.length])
 
   function openProject(wp: WallPhoto) {
     setHoveredWP(null)
-    // decode-warm the landing neighborhood (hero ±1) — each 2560px decode
-    // pre-absorbed is one less stall on the entry scroll
-    ;[wp.index - 1, wp.index, wp.index + 1].forEach((i) => {
+    // decode-warm the landing neighborhood (hero ±1): the hero's full is
+    // decode-GATED for the heroIn swap (landingFullRef — no mid-swap pop,
+    // user request 2026-09); neighbors just warm the cache so the entry
+    // scroll never shows a gray decode placeholder
+    landingFullRef.current = warmFull(wp.series.photos[wp.index].full)
+    ;[wp.index - 1, wp.index + 1].forEach((i) => {
       const p = wp.series.photos[i]
-      if (p) new Image().src = p.full
+      if (p) warmFull(p.full)
     })
     // RP decompiled grammar (lazy816 onClick): the route push and the
     // engine's selection are the SAME TICK — start the flight and flip
@@ -849,7 +927,7 @@ export default function App() {
     // anywhere). Already there → swap immediately.
     if (closingRef.current) return
     closingRef.current = true
-    const target = Math.max(0, route.photo - 1) * window.innerHeight
+    const target = landingIdxRef.current * window.innerHeight
     const swap = () => {
       setCanvasRetired(false)
       galleryRef.current?.unfly()
