@@ -1,19 +1,71 @@
-import { useEffect } from "react"
+import { memo, useEffect, useLayoutEffect, useRef, useState } from "react"
+import gsap from "gsap"
 import type { Mode } from "../router"
-import type { CatFilter, Series } from "../shared"
+import type { CatFilter, Photo, Series } from "../shared"
 import NavBar from "../components/NavBar"
 import { Odometer, type OdometerHandle } from "../components/Odometer"
 import { DISPLAY, MONO, MetaRow } from "../ui"
 
-// Project view — extracted from App.tsx with explicit props; scroll /
-// odometer effects stay in App (they own lenis + route state).
+// One photo inside its 100vh section (user request 2026-08 卡顿 fix):
+// memoized so the scroll-scrub's setProjectIndex re-renders only the
+// dots/counter — never the 20 heavy sections. decoding="async" moves
+// the 2560px WebP decode off the scroll's critical frames. The section
+// wrapper (height/centering/visibility) lives in the map above.
+const ProjectImg = memo(function ProjectImg({
+  photo,
+  name,
+  year,
+  index,
+  total,
+  fg,
+}: {
+  photo: Photo
+  name: string
+  year: number
+  index: number
+  total: number
+  fg: string
+}) {
+  return (
+    <div style={{ position: "relative", display: "flex" }}>
+      <img
+        className="project-img"
+        src={photo.full}
+        alt={`${name} ${index + 1}`}
+        loading="lazy"
+        decoding="async"
+        style={{ background: "var(--bg-soft)" }}
+      />
+      <div
+        style={{
+          position: "absolute",
+          bottom: 24,
+          left: 24,
+          ...MONO,
+          fontSize: 9,
+          color: fg,
+          opacity: 0.38,
+        }}
+      >
+        {name} — {year} · {index + 1} / {total}
+      </div>
+    </div>
+  )
+})
+
+// Project view — RP [slug] overlay grammar (decompiled page-slug chunk):
+// a TRANSPARENT layer over the persistent wall (singleWrapper has no
+// background); chrome rises at 0.4s (visibility stagger .075), the
+// counter mask rises at 0.6s (.6s power2.out), and the LANDED hero
+// section flips visibility:visible at +1.93s (heroIn — App owns the
+// clock and the lenis unlock). Scroll/odometer effects stay in App.
 export default function ProjectView({
   projectSeries,
   projectIndex,
   projectRef,
   projectOdomRef,
+  heroIn,
   fg,
-  bg,
   isDark,
   cat,
   mode,
@@ -26,8 +78,8 @@ export default function ProjectView({
   projectIndex: number
   projectRef: React.RefObject<HTMLDivElement | null>
   projectOdomRef: React.RefObject<OdometerHandle | null>
+  heroIn: boolean
   fg: string
-  bg: string
   isDark: boolean
   cat: CatFilter
   mode: Mode
@@ -37,6 +89,10 @@ export default function ProjectView({
   onToggleTheme: () => void
 }) {
   const projectImages = projectSeries.photos
+  // the landed section = the RP hero (cover): App reveals it at +1.93s
+  const [landed] = useState(projectIndex)
+  const rootRef = useRef<HTMLDivElement>(null)
+
   // Escape goes back to the wall — mirrors the nav [ CLOSE ] button.
   // When INFO is open on top, ITS Escape handler owns the close.
   useEffect(() => {
@@ -47,19 +103,53 @@ export default function ProjectView({
     window.addEventListener("keydown", onKey)
     return () => window.removeEventListener("keydown", onKey)
   }, [onClose, infoOpen])
+
+  // Entry chrome beat (RP decompiled): @.4s heading/close [split] chars
+  // visibility stagger .075 — our meta rows keep the line-stagger of that
+  // grammar and the navbar cluster fades as one unit (it carries
+  // functional chrome RP splits across components); @.6s the counter
+  // mask rises translateY(100%)→0, .6s power2.out (RP numbMask CSS
+  // initial state + children tween, stagger .06).
+  useLayoutEffect(() => {
+    const el = rootRef.current
+    if (!el) return
+    const ctx = gsap.context(() => {
+      const metaRows = el.querySelectorAll(".pv-meta > div")
+      gsap.set(metaRows, { visibility: "hidden" })
+      gsap.to(metaRows, {
+        visibility: "visible",
+        stagger: 0.075,
+        delay: 0.4,
+        ease: "none",
+      })
+      gsap.fromTo(
+        el.querySelector(".pv-navbar"),
+        { opacity: 0 },
+        { opacity: 1, duration: 0.4, delay: 0.4, ease: "power2.out" },
+      )
+      gsap.fromTo(
+        el.querySelector(".pv-od-mask"),
+        { yPercent: 110 },
+        { yPercent: 0, duration: 0.6, delay: 0.6, ease: "power2.out" },
+      )
+    }, el)
+    return () => ctx.revert()
+  }, [])
   return (
-    <>
-      <NavBar
-        isDark={isDark}
-        fg={fg}
-        mode={mode}
-        cat={cat}
-        infoOpen={infoOpen}
-        projectSeries={projectSeries}
-        onClose={onClose}
-        onToggleTheme={onToggleTheme}
-      />
-      <div style={{ position: "fixed", top: 76, left: 20, zIndex: 500 }}>
+    <div ref={rootRef}>
+      <div className="pv-navbar">
+        <NavBar
+          isDark={isDark}
+          fg={fg}
+          mode={mode}
+          cat={cat}
+          infoOpen={infoOpen}
+          projectSeries={projectSeries}
+          onClose={onClose}
+          onToggleTheme={onToggleTheme}
+        />
+      </div>
+      <div className="pv-meta" style={{ position: "fixed", top: 76, left: 20, zIndex: 500 }}>
         <MetaRow
           rows={[
             ["SERIES", projectSeries.name],
@@ -84,36 +174,19 @@ export default function ProjectView({
               alignItems: "center",
               justifyContent: "center",
               position: "relative",
-              background: bg,
+              // RP singleWrapper is TRANSPARENT — the persistent wall
+              // shows through until the first scroll retires it
+              visibility: i === landed && !heroIn ? "hidden" : "visible",
             }}
           >
-            <img
-              className="project-img"
-              src={photo.full}
-              alt={`${projectSeries.name} ${i + 1}`}
-              loading="lazy"
-              style={{
-                maxWidth: "85vw",
-                maxHeight: "82vh",
-                objectFit: "contain",
-                display: "block",
-                background: "var(--bg-soft)",
-              }}
+            <ProjectImg
+              photo={photo}
+              name={projectSeries.name}
+              year={projectSeries.year}
+              index={i}
+              total={projectImages.length}
+              fg={fg}
             />
-            <div
-              style={{
-                position: "absolute",
-                bottom: 24,
-                left: 24,
-                ...MONO,
-                fontSize: 9,
-                color: fg,
-                opacity: 0.38,
-              }}
-            >
-              {projectSeries.name} — {projectSeries.year} · {i + 1} /{" "}
-              {projectImages.length}
-            </div>
           </div>
         ))}
       </div>
@@ -168,18 +241,23 @@ export default function ProjectView({
           fontVariantNumeric: "tabular-nums",
         }}
       >
-        <Odometer
-          ref={projectOdomRef}
-          digits={3}
-          digitStyle={{
-            fontFamily: "'Space Grotesk', sans-serif",
-            fontWeight: 700,
-            fontSize: "clamp(48px, 6vw, 90px)",
-            lineHeight: 1,
-            color: fg,
-          }}
-        />
+        <span
+          className="pv-od-mask"
+          style={{ display: "inline-block", overflow: "hidden" }}
+        >
+          <Odometer
+            ref={projectOdomRef}
+            digits={3}
+            digitStyle={{
+              fontFamily: "'Space Grotesk', sans-serif",
+              fontWeight: 700,
+              fontSize: "clamp(48px, 6vw, 90px)",
+              lineHeight: 1,
+              color: fg,
+            }}
+          />
+        </span>
       </div>
-    </>
+    </div>
   )
 }

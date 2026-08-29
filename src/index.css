@@ -84,6 +84,26 @@
   animation-name: -ua-view-transition-fade-in;
 }
 
+/* ── RP project hero sizing (page-slug decompile) ──────────────────
+   The canvas plane grows to exactly this box during the click flight
+   (X=.7×vh tall, J=min(X·ar, .85×vw) wide) — the DOM cover must match
+   or the 1.93s visibility pop reads as a size jump. ≤600px: 90vw wide. */
+.project-img {
+  display: block;
+  height: 70vh;
+  width: auto;
+  max-width: 85vw;
+  object-fit: contain;
+  background: var(--bg-soft);
+}
+@media (max-width: 600px) {
+  .project-img {
+    width: 90vw;
+    height: auto;
+    max-width: none;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   ::view-transition-old(root),
   ::view-transition-new(root) {

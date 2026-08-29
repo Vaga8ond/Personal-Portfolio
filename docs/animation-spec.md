@@ -109,3 +109,21 @@ Files: src/App.tsx, src/WebGLGallery.tsx, src/index.css, RULES.md (new).
 - **Link hover = ScrambleText**: `onMouseEnter → to(chars, {duration:1.2, stagger:.04, scrambleText:{text:"{original}", chars:"upperCase", speed:.1}})` (gsap ScrambleTextPlugin — per-char decode/滚译).
 - **Link click to /contact** (layout.js @29048 Link component): canvas `webglWrapper opacity:0, .5s power4.in` → `router.push` + callback → contactPage `opacity:1, .5s power4.in` (chained, total ~1s). ⚠️ CORRECTION vs our Phase 5 enter hard-cut: the interactive path FADES the canvas out .5s (hard cut was only the ≤350ms mount-window insertion effect). Candidate fix for our info enter.
 - No scroll-linked nav behavior (no hide-on-scroll); nav permanently present under static gradient + frost.
+
+## Phase 8 — RP project-enter seam (decompiled 2026-08-29: lazy816 onClick + page-slug chunk + 路由级 CSS)
+- Sources archived `.scratch/fresh-20260821/`（local only）: `lazy816.js`（墙面 mesh onClick）、`page-slug-d7bfb7a670689d40.js`（/project/[slug] 页，在线补拉）、`509d90aaa840eb33.css`（项目页路由级 CSS，在线补拉）、`layout-*.js`（webglWrapper 编排）。
+- **核心真相：点击零动画**。lazy816 `onClick: "/"==Y && ( F(null),S(0),j(0),b(!1),E(项目索引), R.push("/project/"+Slug) )` — setActive + push 同 tick，墙面侧无任何补间/淡出/飞行。
+- **画布常驻**：`webglWrapper` 在根布局，跨路由不卸载；唯一硬切是 /contact（opacity:0, duration:0）。/project/[slug] 是**全透明层**（singleWrapper 无 background，z-index 99999999991）叠在活着的墙上。
+- 入场时间线（[slug] 页 effects）：t=0 `setLenisEnabled(false)`；active=-1 深链在 **+100ms** 归一化为项目索引；**+0.4s** 标题/[CLOSE] `[split]` chars 纯 visibility stagger **.075**（span 先 autoAlpha:1）；**+0.6s** 计数器 numbMask（CSS 初始 `translateY(100%)`）children 升至 y:0，**.6s power2.out stagger .06**；**+1.93s** 封面节（`.singleImage:first-child{visibility:hidden}` CSS 初始）`visibility:visible`（瞬切无淡入），onComplete → **lenis 解锁**。
+- 首次滚动：`.webglWrapper → visibility:hidden`（墙退役，GPU 释放）；滚动进度 → [NNN] 里程计，每滚动事件对目标数字 **.8s power2.out** 补间（line-height×digit 的 y 位移）。
+- CLOSE（已滚动）：`1.13s power2.inOut scrollTo:0` → 落地帧 `[标题,页脚] opacity:0 duration:0` + `webglWrapper visibility:visible duration:0` + hero hidden + `router.back()`（isSingle false / active -1）同拍硬切。在顶部 → 全 duration:0 直接切。墙**原样**回归（共享 window scroll 已被滑到 0，墙永远在顶）——无 park、无飞入（parkReturnMount 是 reload 语法，非项目返回语法）。
+- 项目页图片节：100vh flex 居中（与我方 ProjectView 节一致）；hero 宽 `70vh×ratio`、≤2.2 ratio 用 85vw；`img { object-fit:cover; will-change:transform }`。
+- 我方落地（2026-08-29）：WebGLGallery 提升至 App 根（retired prop = visibility 门）；ProjectView 透明层 + .4/.6/1.93 三拍（heroIn 由 App 计时 + lenis 锁/解）；首滚 retire；CLOSE 1.13s 滑顶 + 硬切 + resetToTop（lap-0 重播种，等效 RP 共享轴归零）；里程计 to() 改 .8s power2.out + overwrite auto；墙面 flyTo 下线为 `WALL_FLY` kill-switch（gallery-flags，默认 false = RP 原语法）。
+
+### ⚠️ Phase 8 更正（2026-08-29 晚）——引擎层 `active` 消费者才是转场本体
+- 误判记录：初版反编译只解剖到 onClick 路由层就下了"点击零动画"结论——漏了 lazy816 里**逐平面 effect 对 active 的消费**（deps [M,i,K]，`M==i` 选中分支 + yoyo 时间线）。R4 教训再加一条：**状态驱动的动画要看状态的下游消费者，不止事件处理器**。
+- 真实进入语法（lazy816 引擎层）：选中平面 position→(0,0) **.65s power4.inOut**；uAnim→**.3**（.5s power4.inOut）；scale→**J×X**（**1.2s power4.inOut**，≤600px delay -.32 叠加），uResolution 同步；J/X = DOM hero 精确盒（X=.7×vh，≤600px .9×vw/ar；J=min(X·ar,.85×vw)）。其余平面 position.x→±vw（按所在侧）**1.4s power4.inOut** → 瞬移 x=2×vw。无淡出/无交错/无相机移动。renderOrder=1。
+- 真实退出语法：时间线 **yoyo:true**——close 硬切拍里 active→-1，effect cleanup 调 `e.reverse()`（非选中平面 cleanup 延迟 750ms reverse）。反转=精确回巢：hero 缩回槽位、其余从 2×vw 瞬回 ±vw 再滑回。onReverseComplete：active 归 -1、uProgress 恢复 .5s none、scale.y→Y 1s、renderOrder=0、+520ms 解锁。
+- 时钟核对：进入飞行 ≈1.85s 落定，DOM 封面 1.93s 显形——无缝覆盖。退出：1.13s 滑顶 → 硬切拍触发 reverse。
+- 我方落地更新：flyTo 重写为上述精确值（同帧推送 nav，不再等飞行）；新增 unfly()（reverse + renderOrder 恢复 + pendingPool 吸收 + 闸门释放）；setPool/激活边缘/模式边缘/idleHidden 均加 flying 闸（飞行中池翻转挂 pendingPool，反转完成后吸收）。**偏差记录**：RP 共享滚动轴在 close 时已滑到 0 → 墙回到顶部；我方 wallY 独立，选择"墙回到离开时的位置"（as-was），激活边缘消费 returnedFromProject 跳过 wallY=0 并重发 onSeq 同步页脚里程计。
+- **入场无动画事故复盘（2026-08-29）**：flyTo/unfly 全部就位后 Safari 实测"入场无转场、退出正常"——根因是老架构遗留的 **active 切换 effect**（画廊常驻化后 active=false 于进入项目时触发）：`chromeTo(canvas, {opacity:0}, 0.35)` 把画布在飞行启动 0.35s 后淡到透明，平面在隐形画布上飞完；退出方向该 effect 是淡入，故 reverse 可见。修复：`flyingRef`（effect 闭包 flying 的 render 镜像）为真时跳过这对淡入淡出。次因：DOM hero 82vh 与平面生长盒 70vh 不一致会在 1.93s 显形时跳变——hero 尺寸对齐 RP（70vh/min(·,85vw)，≤600px 90vw，入 index.css）。

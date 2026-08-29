@@ -10,7 +10,7 @@ import {
 import * as THREE from "three"
 import gsap from "gsap"
 import { shuffled, type WallPhoto } from "./shared"
-import { WALL_SEED, INTRO_EXPLODE, bootFlags } from "./gallery-flags"
+import { WALL_SEED, INTRO_EXPLODE, WALL_FLY, bootFlags } from "./gallery-flags"
 import {
   createSharedUniforms,
   makeDispTex,
@@ -77,6 +77,25 @@ export interface GalleryHandle {
    *  lag the Image preloads — stragglers rebounding mid-flight was the
    *  post-explode flicker). */
   isBootReady: () => boolean
+  /** Click-through flight (user request 2026-08, plan 2): the picked
+   *  plane flies to the ProjectView hero's EXACT on-screen box (85vw×
+   *  82vh contain at the post-dolly camera distance) while the camera
+   *  dollies in and the rest of the wall scatters outward, near planes
+   *  first, fading under the hero — the intro explode played backwards,
+   *  on ONE clock (0.7s power3.inOut) with the same uAnim liquid wobble
+   *  at takeoff. Resolves via onComplete OR a timer fallback, so a
+   *  suspended rAF (occluded window) can never strand the route — the
+   *  nav then simply loses its flight (current hard-cut behavior). */
+  flyTo: (wp: WallPhoto) => Promise<void>
+  /** CLOSE half of the yoyo pair: reverse the flight timelines — the
+   *  hero shrinks back into its slot, the others fly home (RP effect
+   *  cleanup `e.reverse()`). No-op when nothing is in flight. */
+  unfly: () => void
+  /** RP close-swap parity (2026-08): after the project overlay's 1.13s
+   *  scroll-to-top glide, the wall must reappear AT TOP (RP's shared
+   *  window scroll is glided to 0 on both doors). Instant lap-0 re-seed
+   *  — the same instant path a hash cat change takes. */
+  resetToTop: () => void
 }
 
 interface Props {
@@ -105,6 +124,12 @@ interface Props {
    *  (hash cat change / re-seed) — App syncs page scroll + odometer */
   onResetScroll?: () => void
   onPick: (w: WallPhoto) => void
+  /** Persistent-canvas retire (RP webglWrapper grammar, 2026-08): the
+   *  gallery mounts for the whole session; while a project overlay is
+   *  scrolled App flips this to visibility:hidden (duration 0 — RP sets
+   *  it on the first scroll) and back to visible on the close swap. The
+   *  canvas keeps its last painted frame; zero unmount, zero dispose. */
+  retired?: boolean
 }
 
 function WebGLGallery(
@@ -118,6 +143,7 @@ function WebGLGallery(
     onSeq,
     onResetScroll,
     onPick,
+    retired = false,
   }: Props,
   ref: ForwardedRef<GalleryHandle>,
 ) {
@@ -149,6 +175,9 @@ function WebGLGallery(
     null,
   )
   const introFlyImplRef = useRef<(() => void) | null>(null)
+  const flyToImplRef = useRef<((wp: WallPhoto) => Promise<void>) | null>(null)
+  const unflyImplRef = useRef<(() => void) | null>(null)
+  const resetTopImplRef = useRef<(() => void) | null>(null)
   const flushTexturesImplRef = useRef<(() => void) | null>(null)
   const isBootReadyImplRef = useRef<(() => boolean) | null>(null)
   const setDecodedImagesImplRef = useRef<((
@@ -186,6 +215,18 @@ function WebGLGallery(
         // fades — the pre-engine fallback)
         introFlyImplRef.current?.()
       },
+      flyTo: (wp) =>
+        // engine not up / plane not bound → resolve instantly: the nav
+        // proceeds with the current hard-cut (pre-engine fallback)
+        flyToImplRef.current
+          ? flyToImplRef.current(wp)
+          : Promise.resolve(),
+      resetToTop: () => {
+        resetTopImplRef.current?.()
+      },
+      unfly: () => {
+        unflyImplRef.current?.()
+      },
       flushTextures: () => {
         flushTexturesImplRef.current?.()
       },
@@ -201,6 +242,10 @@ function WebGLGallery(
 
   const hoveredKeyRef = useRef<string | null>(null)
   const disposedRef = useRef(false)
+  // render-scope mirror of the engine's `flying` gate — the active-toggle
+  // effect reads it to stay off the canvas while a flight (or its yoyo
+  // reverse) owns the seam
+  const flyingRef = useRef(false)
 
   // ── Mount: set up Three.js + RAF (runs once) ─────────────────────────
   useEffect(() => {
@@ -1286,6 +1331,14 @@ function WebGLGallery(
     }
 
     const setPool = (p: WallPhoto[]) => {
+      // a flight (or its reverse) owns the plane transforms — a reseed now
+      // would teleport mid-flight planes (the project route's cat=all pool
+      // flip lands the same tick as the pick). Park it; unfly's completion
+      // absorbs it once the wall has re-formed.
+      if (flying) {
+        pendingPool = p
+        return
+      }
       // cat+mode change in the same hash (e.g. #/street/list → #/): the
       // pool effect fires with listModeRef ALREADY flipped, so seeding
       // here would instantly rebind every plane mid-list — the visible
@@ -1391,7 +1444,7 @@ function WebGLGallery(
       pointerInside = false
     }
     const onClick = (e: PointerEvent) => {
-      if (!activeRef.current || hiddenGlideRef.current) return
+      if (!activeRef.current || hiddenGlideRef.current || flying) return
       const hit = hitAt(e.clientX, e.clientY)
       if (!hit) {
         if (isCoarse) setHover(null, null)
@@ -1596,6 +1649,129 @@ function WebGLGallery(
         })
       })
     }
+
+    // ── RP click-through flight + yoyo return ─────────────────────────
+    // Decompiled lazy816 per-mesh `active` effect (2026-08-29 — the
+    // engine half of the pick seam; the route push is instant). ENTER:
+    // the picked plane's position → CENTER (.65s power4.inOut) with the
+    // liquid wobble (uAnim →.3, .5s power4.inOut) while it GROWS to the
+    // DOM hero's exact box — X = .7×vh tall (≤600px: .9×vw/ar), J =
+    // min(X·ar, .85×vw) — over 1.2s power4.inOut (uResolution mirrors:
+    // the cover-fit invariant). Every OTHER plane exits sideways: x → ±vw
+    // (sign = current side) 1.4s power4.inOut, then teleports to 2×vw.
+    // No fades, no stagger, no camera move — RP has none. The timelines
+    // are YOYO: unfly() reverses them on CLOSE and the wall re-forms
+    // itself (hero shrinks back into its slot, the others fly home).
+    let flying = false
+    let flightTls: gsap.core.Timeline[] = []
+    let flightHero: THREE.Mesh | null = null
+    flyToImplRef.current = (wp: WallPhoto) =>
+      new Promise<void>((resolve) => {
+        if (!WALL_FLY || flying || viewTrans || requeuing) {
+          resolve()
+          return
+        }
+        const hero = planes.find((m) => m.visible && m.userData.wp === wp)
+        if (!hero) {
+          // the picked photo is not currently on the wall (a11y index /
+          // stale hover) — the hard-cut fallback IS the resolve
+          resolve()
+          return
+        }
+        flying = true
+        flyingRef.current = true
+        dirty = true // the flight must render even though active just went false
+        const vw = window.innerWidth
+        const ar = hero.userData.ar as number
+        // the DOM hero's box (page-slug sizing rule, world units)
+        const X = vw > 600 ? 0.7 * window.innerHeight : (0.9 * vw) / ar
+        const J = vw > 600 ? Math.min(X * ar, 0.85 * vw) : 0.9 * vw
+        // draw order: hero on top while it flies (RP renderOrder=1); the
+        // transparent-pass swap keeps it above the opaque others
+        const heroMat = hero.material as THREE.MeshBasicMaterial
+        heroMat.transparent = true
+        heroMat.opacity = 1
+        hero.renderOrder = 1
+        flightHero = hero
+        const hu = unisOf(hero).uAnim
+        gsap.killTweensOf(hu)
+        // scale beat starts where the position beat ends (RP sequence);
+        // ≤600px overlaps it by .32s (RP's negative delay)
+        const scaleAt = vw > 600 ? 0.65 : 0.33
+        const heroTl = gsap.timeline()
+        heroTl.to(
+          hero.position,
+          { x: 0, y: 0, duration: 0.65, ease: "power4.inOut" },
+          0,
+        )
+        heroTl.to(hu, { value: 0.3, duration: 0.5, ease: "power4.inOut" }, 0)
+        heroTl.to(
+          hero.scale,
+          { x: J, y: X, duration: 1.2, ease: "power4.inOut" },
+          scaleAt,
+        )
+        heroTl.to(
+          unisOf(hero).uResolution.value,
+          { x: J, y: X, duration: 1.2, ease: "power4.inOut" },
+          scaleAt,
+        )
+        heroTl.to(hu, { value: 0, duration: 1.2, ease: "power4.inOut" }, scaleAt)
+        flightTls = [heroTl]
+        planes.forEach((m, i) => {
+          if (m === hero || !m.visible || i >= layoutRef.current.count)
+            return
+          const tl = gsap.timeline()
+          tl.to(
+            m.position,
+            {
+              x: m.position.x <= 0 ? -vw : vw,
+              duration: 1.4,
+              ease: "power4.inOut",
+            },
+            0,
+          )
+          tl.to(m.position, { x: 2 * vw, duration: 0 }) // hide far out
+          flightTls.push(tl)
+        })
+        resolve()
+      })
+    // CLOSE half of the yoyo pair (RP effect cleanup: `e.reverse()` —
+    // with a 750ms stagger for the non-selected meshes). Reversing snaps
+    // the far-out planes back to ±vw then glides everyone home; on
+    // completion the hero sheds its draw-order boost and a pool deferred
+    // by the project-route cat flip is absorbed.
+    let returnedFromProject = false
+    unflyImplRef.current = () => {
+      if (!flightTls.length) {
+        returnedFromProject = false
+        return
+      }
+      returnedFromProject = true
+      const tls = flightTls
+      flightTls = []
+      let pending = tls.length
+      const done = () => {
+        if (--pending > 0) return
+        if (flightHero) {
+          flightHero.renderOrder = 0
+          ;(flightHero.material as THREE.MeshBasicMaterial).transparent =
+            false
+          flightHero = null
+        }
+        absorbPendingPool()
+        dirty = true
+        flying = false
+        flyingRef.current = false
+      }
+      tls.forEach((tl) => {
+        tl.eventCallback("onReverseComplete", done)
+        tl.reverse()
+      })
+    }
+
+    // close-swap reset (unused by the project door since the yoyo unfly —
+    // kept for potential cat-switch edge use)
+    resetTopImplRef.current = () => seedPool()
 
     // ── overview ↔ list view transition (RP decompiled choreography —
     // same ONE-clock grammar as the requeue banner above): exits fly to
@@ -1951,27 +2127,40 @@ function WebGLGallery(
       // virtual position resets; entering straight INTO list replays the
       // shortened fly-in (skip the overview pass — RP activation).
       // Skipped while an info-exit glide owns the position.
-      if (activeRef.current && !wasActive && !hiddenGlideRef.current) {
-        A = 0
-        jRaw = 0
-        suppressWrap = 3
-        if (lm && !viewTrans) {
-          wallX = 0
-          startViewTransition(true, true)
-        } else if (!lm) {
-          wallY = 0
+      // Activation + mode edges are DEFERRED while a flight (or its yoyo
+      // reverse) owns the planes — the close swap flips active/mode while
+      // unfly is still flying home; the edge re-fires the tick after
+      // `flying` releases and consumes `returnedFromProject`.
+      if (!flying) {
+        if (activeRef.current && !wasActive && !hiddenGlideRef.current) {
+          A = 0
+          jRaw = 0
+          suppressWrap = 3
+          if (returnedFromProject) {
+            // the wall just re-formed AS-WAS (RP yoyo) — keep the conveyor
+            // position (RP's shared scroll was glided to 0 during close; our
+            // as-was return is the same "back where you left it" read) and
+            // resync the footer odometer to the live lap position
+            returnedFromProject = false
+            cbRef.current.onSeq((((nextIdx % N) + N) % N) + 1)
+          } else if (lm && !viewTrans) {
+            wallX = 0
+            startViewTransition(true, true)
+          } else if (!lm) {
+            wallY = 0
+          }
         }
+        wasActive = activeRef.current
+        // layout-mode edge while live (overview ↔ list route change) → the
+        // full RP one-clock choreography (nearest-edge exits → right-park
+        // revival fly-in). No !viewTrans
+        // guard: an edge DURING a transition supersedes it (startView-
+        // Transition kills the in-flight one first and absorbs any pending
+        // pool) — the old guard swallowed the edge but still flipped
+        // wasListMode, stranding the wall in the wrong content.
+        if (lm !== wasListMode && activeRef.current) startViewTransition(lm)
+        wasListMode = lm
       }
-      wasActive = activeRef.current
-      // layout-mode edge while live (overview ↔ list route change) → the
-      // full RP one-clock choreography (nearest-edge exits → right-park
-      // revival fly-in). No !viewTrans
-      // guard: an edge DURING a transition supersedes it (startView-
-      // Transition kills the in-flight one first and absorbs any pending
-      // pool) — the old guard swallowed the edge but still flipped
-      // wasListMode, stranding the wall in the wrong content.
-      if (lm !== wasListMode && activeRef.current) startViewTransition(lm)
-      wasListMode = lm
       // bend axis follows the layout (transitions set it at fly-in; deep
       // links / seeded mounts never run one, so sync it here too)
       if (!viewTrans) shared.uAxis.value = lm ? 1 : 0
@@ -2041,11 +2230,12 @@ function WebGLGallery(
         firstFrames === 0 &&
         transitioning === 0 &&
         !viewTrans &&
-        !requeuing
+        !requeuing &&
+        !flying // the flight/reverse must render even with active=false
       if (!idleHidden) {
         for (const mesh of planes) {
           const i = mesh.userData.slot as number
-          if (viewTrans || requeuing || bootParked) {
+          if (viewTrans || requeuing || bootParked || flying) {
             // transition/requeue tweens own transforms AND visibility (the
             // membership flags below only settle at completion — checking
             // them mid-transition hid every plane through an overview→list
@@ -2168,7 +2358,7 @@ function WebGLGallery(
         mesh: THREE.Mesh
       }
       let candidate: HoverCand | null = null
-      if (!activeRef.current || viewTrans || requeuing) {
+      if (!activeRef.current || viewTrans || requeuing || flying) {
         setHover(null, null, true) // view transitions reset presentation
       } else if (pointerInside && pointerMoved) {
         pointerMoved = false
@@ -2246,6 +2436,9 @@ function WebGLGallery(
       setPoolRef.current = null
       restoreImplRef.current = null
       introFlyImplRef.current = null
+      flyToImplRef.current = null
+      unflyImplRef.current = null
+      resetTopImplRef.current = null
       flushTexturesImplRef.current = null
       isBootReadyImplRef.current = null
       setDecodedImagesImplRef.current = null
@@ -2262,6 +2455,10 @@ function WebGLGallery(
       canvas.removeEventListener("click", onClick)
       if (jTimer) window.clearTimeout(jTimer)
       killResetTween()
+      // a mid-flight unmount must not orphan the bundle — kill the
+      // flight/reverse timelines outright (the wall is going away)
+      flightTls.forEach((tl) => tl.kill())
+      flightTls = []
       viewTrans?.kill() // kill view-transition tweens/timers, reset counter
       killRequeue() // + any requeue wave (timer + transform tweens)
       planes.forEach((m) => {
@@ -2269,19 +2466,32 @@ function WebGLGallery(
         gsap.killTweensOf(m.scale)
         gsap.killTweensOf(m.material as THREE.MeshBasicMaterial)
         gsap.killTweensOf(unisOf(m).uHover)
-        ;(m.material as THREE.MeshBasicMaterial).dispose()
       })
       geo.dispose()
-      dispTex.dispose()
-      texCache.forEach((t) => t?.dispose())
-      texCache.clear()
-      renderer.dispose()
-      // NOTE: no renderer.forceContextLoss() here — React StrictMode
-      // remounts this effect on the SAME canvas within milliseconds; a
-      // force-lost context makes the second WebGLRenderer constructor
-      // crash (getShaderPrecisionFormat returns null on a lost context),
-      // unmounting the whole tree. Dead canvases release their context
-      // via GC anyway; revisit only if profiling shows live-context caps.
+      // Heavy GL teardown lands ~2s AFTER the unmount (user request
+      // 2026-08): React detaches the canvas synchronously — visually
+      // correct — but disposing up to 74 GPU textures + the renderer in
+      // the SAME commit frame as the ProjectView mount parked a long
+      // stall right on the entry frame (the 竖向列表卡顿; RULES
+      // "React 大子树卸载" jank class). The deferred dispose touches only
+      // THIS effect's closures (a StrictMode remount builds its own), so
+      // firing it late is race-free; skipping the cancel keeps disposal
+      // guaranteed (no leaked contexts across project↔main cycles).
+      window.setTimeout(() => {
+        planes.forEach(
+          (m) => (m.material as THREE.MeshBasicMaterial).dispose(),
+        )
+        dispTex.dispose()
+        texCache.forEach((t) => t?.dispose())
+        texCache.clear()
+        renderer.dispose()
+        // NOTE: no renderer.forceContextLoss() here — React StrictMode
+        // remounts this effect on the SAME canvas within milliseconds; a
+        // force-lost context makes the second WebGLRenderer constructor
+        // crash (getShaderPrecisionFormat returns null on a lost context),
+        // unmounting the whole tree. Dead canvases release their context
+        // via GC anyway; revisit only if profiling shows live-context caps.
+      }, 2000)
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
@@ -2292,6 +2502,16 @@ function WebGLGallery(
     setPoolRef.current?.(pool)
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [pool])
+
+  // persistent-canvas retire (RP webglWrapper grammar): visibility flips
+  // are duration-0 style writes in the FIRST paint of the state change —
+  // layout effect on purpose. Independent of the info fade (opacity).
+  useLayoutEffect(() => {
+    const c = canvasRef.current
+    if (!c) return
+    gsap.killTweensOf(c)
+    gsap.set(c, { visibility: retired ? "hidden" : "visible" })
+  }, [retired])
 
   useEffect(() => {
     rendererRef.current?.setClearColor(isDark ? 0x080808 : 0xfefefe, 1)
@@ -2356,11 +2576,18 @@ function WebGLGallery(
         ...vars,
       })
     const infoOwnsCanvas = infoCanvasRef.current
+    // the click-through flight owns the seam while `flyingRef` is set —
+    // the canvas must stay fully visible (enter: the plane flies to
+    // center BEHIND the rising overlay; close: the yoyo reverse plays on
+    // a visible wall). The old active-fade blanked the canvas 0.35s into
+    // the enter flight — the "入场衔接没做" bug.
     if (active) {
-      if (!infoOwnsCanvas) chromeTo(c, { opacity: 1 }, 0.5, 0.15)
+      if (!infoOwnsCanvas && !flyingRef.current)
+        chromeTo(c, { opacity: 1 }, 0.5, 0.15)
       chromeTo(s, { height: cycleH * NUM_CYCLES }, 0.5, 0.15)
     } else {
-      if (!infoOwnsCanvas) chromeTo(c, { opacity: 0 }, 0.35)
+      if (!infoOwnsCanvas && !flyingRef.current)
+        chromeTo(c, { opacity: 0 }, 0.35)
       chromeTo(s, { height: 0 }, 0.35)
     }
   }, [active, cycleH])

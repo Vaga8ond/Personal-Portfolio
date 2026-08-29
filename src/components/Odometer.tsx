@@ -155,7 +155,9 @@ export const Odometer = forwardRef<OdometerHandle, {
         gsap.to(obj, {
           val: v,
           duration: 0.8,
-          ease: "power2.inOut",
+          // RP decompiled project digits: .8s power2.out per scroll event
+          ease: "power2.out",
+          overwrite: "auto",
           onUpdate: () => {
             curRef.current = obj.val
             position(obj.val)
@@ -197,8 +199,9 @@ export const Odometer = forwardRef<OdometerHandle, {
 // NOTE: the literal RP 20-digit double-decade strip swept by index(P)
 // cannot hit the recorded real milestones (017→050→100) — decade tiling
 // keeps the same mechanical wrap aesthetic with an exact readout.
-// Smoothness comes from the caller's single power2.inOut value tween;
-// raw() just positions the wheels (data-v mirrors the value for tests).
+// The readout is STRICT (user request 2026-08): the caller feeds
+// round(loaded/total×100); raw() positions the wheels synchronously
+// (data-v mirrors the value for tests).
 const ODOM_HUNDREDS = "01"
 const ODOM_TENS = "01234567890"
 const ODOM_ONES = "0123456789".repeat(10) + "0"
@@ -223,6 +226,17 @@ export const IntroOdometer = forwardRef<IntroOdometerHandle, {
   const position = (v: number) => {
     const ch = cellHRef.current
     if (!ch) return // not measured yet (or column hidden — mobile uses text)
+    // Compositor-side wheel travel (user request 2026-08): the VALUE
+    // stays strict — written instantly, data-v mirrors it — only the
+    // TRAVEL to it animates, on the compositor. Fixed 280ms ease-out:
+    // trickled milestones retarget mid-glide (CSS continues from the
+    // current position → one continuous roll), and a cached same-task
+    // burst collapses into a single smooth spin. Delta-scaled durations
+    // were tried first and defeated: same-task per-image bursts end on
+    // a delta-1 final write → the slam shrank back to the 120ms floor.
+    for (const strip of [hRef.current, tRef.current, oRef.current])
+      if (strip)
+        strip.style.transition = "transform 280ms cubic-bezier(0.25, 1, 0.5, 1)"
     const hi = v >= 100 ? 1 : 0
     const ti = v >= 100 ? 10 : Math.floor(v / 10)
     const oi = Math.min(100, Math.floor(v))

@@ -15,6 +15,13 @@ export const WALL_SEED = 20260815
 // non-home-route form). One-line kill switch if the explode ever acts up.
 export const INTRO_EXPLODE = true
 
+// Wall-side click flight — ON: this IS the decompiled RP grammar
+// (lazy816 per-mesh active effect: picked plane flies to center + grows
+// to the DOM hero box with the uAnim wobble, others exit sideways; the
+// timelines are yoyo — unfly() reverses them on CLOSE). Set false for a
+// plain hard-cut pick (pre-engine fallback semantics).
+export const WALL_FLY = true
+
 // Module scope on purpose: survives gallery remounts (project routes
 // unmount the whole main block). RP's `started` state parity — the
 // loading curtain runs ONCE per page load, so a remounted gallery must

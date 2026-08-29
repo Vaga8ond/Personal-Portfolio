@@ -8,11 +8,12 @@ import {
   lazy,
   Suspense,
   Component,
+  type CSSProperties,
 } from "react"
 import Lenis from "lenis"
 import gsap from "gsap"
 import { ScrollTrigger } from "gsap/ScrollTrigger"
-import { WALL_SEED, INTRO_EXPLODE, bootFlags } from "./gallery-flags"
+import { WALL_SEED, INTRO_EXPLODE, WALL_FLY, bootFlags } from "./gallery-flags"
 import type { GalleryHandle } from "./WebGLGallery"
 
 // The WebGL engine (three ≈ 500KB raw) rides in its OWN async chunk,
@@ -89,6 +90,16 @@ const WEBGL_OK = (() => {
 const LAP0 = shuffled(WALL, WALL_SEED)
 const HERO_CHIP = LAP0[0].photo.thumb
 
+// Intro choreography clock — single source for BOTH the text grammar and
+// the counter envelope: sub lines rise from SUB_START, the last one lands
+// at SUB_START + SUB_STEP + SUB_DUR = 1.25s; the counter roll-up is
+// bridled to the same window (+0.2s breath) so neither outruns the other.
+const INTRO_SUB_START = 0.5
+const INTRO_SUB_STEP = 0.15
+const INTRO_SUB_DUR = 0.6
+const INTRO_ROLL_END =
+  INTRO_SUB_START + INTRO_SUB_STEP + INTRO_SUB_DUR + 0.2
+
 // DOM masonry fallback: cards stagger in shortly after the beat
 const masonryEnter = (el: HTMLElement) => {
   const cards = el.querySelectorAll(".masonry-card")
@@ -139,6 +150,13 @@ export default function App() {
   const footerOdomRef = useRef<OdometerHandle>(null)
   const projectOdomRef = useRef<OdometerHandle>(null)
   const projectIdxRef = useRef(0)
+  // RP persistent-canvas seam (2026-08): the project overlay mounts OVER
+  // the never-unmounted wall — pvHeroIn gates the 1.93s hero reveal +
+  // lenis unlock, canvasRetired flips the canvas visibility:hidden on
+  // the FIRST scroll (RP retires webglWrapper the same way)
+  const [pvHeroIn, setPvHeroIn] = useState(false)
+  const [canvasRetired, setCanvasRetired] = useState(false)
+  const closingRef = useRef(false)
   const routePhotoRef = useRef(route.photo)
   const lastMainModeRef = useRef<Mode>("overview")
   const webglOk = WEBGL_OK
@@ -170,6 +188,16 @@ export default function App() {
   const isDark = theme === "dark"
   const bg = "var(--bg)"
   const fg = "var(--fg)"
+
+  // intro sub-stack: one shared char style for the three small uppercase
+  // lines (name / categories / tagline) above the big title
+  const subChar: CSSProperties = {
+    ...DISPLAY,
+    fontSize: "clamp(11px, 1.1vw, 14px)",
+    letterSpacing: "0.14em",
+    lineHeight: 1.4,
+    color: fg,
+  }
 
   function toggleTheme() {
     const next: "light" | "dark" = isDark ? "light" : "dark"
@@ -216,12 +244,42 @@ export default function App() {
     if (!lenis) return
     // overview owns input (RP stack inside WebGLGallery): lock page scroll;
     // the list filmstrip is equally input-driven, and info is a DOM overlay
-    // page — all three lock. Only the project view scrolls.
-    const lock = infoOpen || view === "main"
+    // page — all three lock. Project scrolls — but RP locks it until the
+    // hero reveal lands (lenis enabled in the same beat as the cover
+    // becoming visible at +1.93s), so the pre-reveal overlay locks too.
+    const lock =
+      infoOpen || view === "main" || (view === "project" && !pvHeroIn)
     document.documentElement.style.overflow = lock ? "hidden" : ""
     if (lock) lenis.stop()
     else lenis.start()
-  }, [infoOpen, view])
+  }, [infoOpen, view, pvHeroIn])
+
+  // ── RP [slug] entry beat ────────────────────────────────────────────
+  // +1.93s: the hero (cover) section flips visibility:visible and lenis
+  // unlocks in the same beat (decompiled: set f visible delay 1.93,
+  // onComplete → lenisEnabled(true)). Before that, the transparent
+  // overlay shows the LIVING WALL with only chrome rising in (0.4/0.6s,
+  // inside ProjectView). Leaving the project resets both gates; the
+  // retired canvas comes back visible at the close swap (closeProject).
+  useEffect(() => {
+    if (view !== "project") {
+      setPvHeroIn(false)
+      setCanvasRetired(false)
+      return
+    }
+    const t = window.setTimeout(() => setPvHeroIn(true), 1930)
+    return () => window.clearTimeout(t)
+  }, [view])
+
+  // first scroll inside the project retires the wall (RP scroll handler:
+  // webglWrapper visibility hidden the moment it scrolls) — listen only
+  // after the unlock, so the deep-link landing jump can never trip it
+  useEffect(() => {
+    if (view !== "project" || !pvHeroIn || canvasRetired) return
+    const retire = () => setCanvasRetired(true)
+    window.addEventListener("scroll", retire, { once: true, passive: true })
+    return () => window.removeEventListener("scroll", retire)
+  }, [view, pvHeroIn, canvasRetired])
 
   // Reset scroll + odometer whenever the (WebGL) overview is entered.
   // (Hash category changes reset the wall's own virtual position inside
@@ -406,10 +464,10 @@ export default function App() {
   }, [hoveredWP, panelWP])
 
   // ── Intro: RP-style loading curtain ──────────────────────────────
-  // Real progress (first-lap thumbs, the exact photos the wall binds
-  // first) drives a mechanical odometer. When every byte is in AND the
-  // 0.8s legibility wait has elapsed: odometer settles → 0.25s hold →
-  // 0.45s curtain fade — off an ALREADY-LIVING wall (the gallery mounts
+    // Real progress (every wall thumb — full-site warm-up, user request
+    // 2026-08) drives a mechanical odometer. When every byte is in AND the
+    // 2s legibility wait has elapsed: odometer holds the true 100 →
+    // 0.45s curtain fade — off an ALREADY-LIVING wall (the gallery mounts
   // at t=0 behind the opaque layer; this preload list shares the browser
   // cache with its texture loads, zero double-fetching).
   // LAYOUT effect on purpose: the chars' hidden initial state and the
@@ -420,7 +478,10 @@ export default function App() {
 
     const reduced = REDUCED_MOTION
     const t0 = performance.now()
-    const MIN_WAIT = 800 // RP shows the counter even on instant (cached) loads
+    // 2s floor (user request): the counter stays legible even when the
+    // full-thumb fetch completes instantly (cached / dev). On a cold
+    // network the 74-thumb progress itself stretches the wait instead.
+    const MIN_WAIT = 2000
 
     // StrictMode double-run / unmount latch: image onloads keep firing
     // after cleanup — without this, an orphaned milestone() would re-arm
@@ -428,9 +489,14 @@ export default function App() {
     let dead = false
 
     let finishTimer = 0
-    const shown = { v: 0 }
+    let syncTimer = 0
     let chipShown = false
 
+    // Presented readout (user request 2026-08): wheels + mobile text show
+    // min(truth, envelope) — strict tracking while loading is slower than
+    // the text choreography, briddled by the envelope when the network
+    // outruns it (see tick below). raw() is a synchronous DOM write; the
+    // wheels' own 280ms CSS transition glides between ticker steps.
     const setV = (v: number) => {
       if (dead) return
       introOdomRef.current?.raw(v)
@@ -438,26 +504,6 @@ export default function App() {
         mobileCounterRef.current.textContent = `[${String(
           Math.round(Math.min(100, Math.max(0, v))),
         ).padStart(3, "0")}%]`
-    }
-    // one mechanical tween to the new milestone: small steps tick at
-    // 0.35s; a cached 0→100 jump becomes a single longer sweep
-    // (fast-forward smoothly, never skipped frames)
-    const tweenTo = (v: number): number => {
-      const delta = Math.abs(v - shown.v)
-      if (dead || reduced || delta === 0) {
-        shown.v = v
-        setV(v)
-        return 0
-      }
-      const dur = Math.min(0.35 + Math.max(0, delta - 8) * 0.005, 1.1)
-      gsap.killTweensOf(shown)
-      gsap.to(shown, {
-        v,
-        duration: dur,
-        ease: "power2.inOut",
-        onUpdate: () => setV(shown.v),
-      })
-      return dur
     }
 
     // curtain choreography (pre-paint: chars rise from below their line
@@ -474,14 +520,28 @@ export default function App() {
         ease: "power2.out",
         stagger: 0.04,
       })
-      // RP introText lines: pure VISIBILITY stagger (.045, delay .5 —
-      // no y movement), small uppercase lines above the title (C)
-      gsap.fromTo(".intro-sub .intro-char", { visibility: "hidden" }, {
-        visibility: "visible",
-        stagger: 0.045,
-        delay: 0.5,
-        ease: "none",
-      })
+      // sub-stack reveal (user mock 2026-08): the title's mask-rise
+      // grammar on the two small lines — per-char rise + 6° unwind,
+      // lines cascading top-down. Clock: the shared INTRO_SUB_* consts
+      // (the counter envelope is bridled to the same window). Timing
+      // ceiling: done ≈ 1.25s, strictly below the earliest reveal
+      // (MIN_WAIT 2s + hold 0.4s) — the inequality holds on every path.
+      gsap.utils
+        .toArray<HTMLElement>(".intro-sub .intro-line")
+        .forEach((line, i) => {
+          gsap.fromTo(
+            line.querySelectorAll(".intro-char"),
+            { yPercent: 110, rotate: 6 },
+            {
+              yPercent: 0,
+              rotate: 0,
+              duration: INTRO_SUB_DUR,
+              ease: "power3.out",
+              stagger: 0.03,
+              delay: INTRO_SUB_START + i * INTRO_SUB_STEP,
+            },
+          )
+        })
       gsap.fromTo(".intro-logo", { opacity: 0 }, {
         opacity: 1,
         duration: 0.4,
@@ -599,10 +659,13 @@ export default function App() {
       }, 1300)
     }
 
+    // truth = the real load fraction — drives the chip milestone and the
+    // reveal schedule; only the PRESENTED value goes through the envelope.
+    const truth = { v: 0 }
     const milestone = () => {
       if (dead) return
       const P = Math.min(1, loadState.loaded / firstLap.length)
-      const settle = tweenTo(P * 100)
+      truth.v = Math.round(P * 100)
       if (!chipShown && P >= 0.8) {
         chipShown = true
         if (chipRef.current)
@@ -613,20 +676,21 @@ export default function App() {
           })
       }
       if (P >= 1) {
-        // settle (0.35s tick) → 0.25s hold → fade, never sooner than the
-        // minimum legibility wait (settle is in gsap SECONDS — ms here)
+        // 0.4s hold at the TRUE 100 → fade, never sooner than the
+        // minimum legibility wait. 400 > wheel-settle (280ms, see
+        // IntroOdometer.position) — the wheels always rest before the
+        // beat starts (explicit timing inequality).
         const minLeft = Math.max(0, MIN_WAIT - (performance.now() - t0))
-        finishTimer = window.setTimeout(reveal, minLeft + settle * 1000 + 250)
+        finishTimer = window.setTimeout(reveal, minLeft + 400)
       }
     }
 
-    // first lap of the wall — the exact photos the gallery binds first
-    // (same seed as WebGLGallery lap 0 → shared cache, zero double-loading)
-    // preload only what THIS device's wall shows first (2-col phones: 20,
-    // 3-col tablets: 28, desktop: 36).
-    const vw0 = window.innerWidth
-    const preloadN = vw0 < 640 ? 20 : vw0 < 1140 ? 28 : 36
-    const firstLap = LAP0.slice(0, preloadN)
+    // Full warm-up (user request 2026-08): preload EVERY thumb on the
+    // wall — not just the boot lap — so the curtain never lifts before
+    // the whole site's gallery images are cached. Same seed as
+    // WebGLGallery lap 0 → shared cache, zero double-loading; the
+    // engine's boot-lap texture build simply ignores the extra entries.
+    const firstLap = LAP0
     const loadState = { loaded: 0 }
     // decoded intro images, handed to the engine so boot-lap textures are
     // built from the SAME bitmaps the counter waited on (no second fetch;
@@ -643,15 +707,38 @@ export default function App() {
       img.onerror = done
       img.src = wp.photo.thumb
     })
-    milestone() // paint the initial 000 state (cached hits arrive async)
+    // Choreography envelope + ticker (user request 2026-08): presented =
+    // min(truth, env(t)) — the counter holds 000 until the text entrance
+    // begins (INTRO_SUB_START), rolls with an easeOutQuad ramp, and lands
+    // at INTRO_ROLL_END just after the text settles; beyond the window
+    // (slow networks) truth shows through untouched. Reduced motion skips
+    // the bridle entirely. The 50ms timer loop is setTimeout-driven on
+    // purpose — it keeps running where rAF is suspended (occluded
+    // windows), and the wheels' CSS transition smooths each step.
+    const envAt = (t: number) => {
+      if (t <= INTRO_SUB_START) return 0
+      if (t >= INTRO_ROLL_END) return 100
+      const p = (t - INTRO_SUB_START) / (INTRO_ROLL_END - INTRO_SUB_START)
+      return 100 * (1 - (1 - p) ** 2)
+    }
+    const tick = () => {
+      if (dead) return
+      setV(
+        reduced
+          ? truth.v
+          : Math.min(truth.v, envAt((performance.now() - t0) / 1000)),
+      )
+      syncTimer = window.setTimeout(tick, 50)
+    }
+    tick()
 
     return () => {
       dead = true
       window.clearTimeout(finishTimer)
+      window.clearTimeout(syncTimer)
       window.clearTimeout(beatTimer)
       window.clearTimeout(readyTimer)
       window.clearTimeout(beatRaf) // (now a timeout — defers the React unmount)
-      gsap.killTweensOf(shown)
       ctx.revert()
     }
   }, [introDone])
@@ -673,7 +760,15 @@ export default function App() {
     projectOdomRef.current?.raw(startIdx + 1)
 
     const ctx = gsap.context(() => {
-      gsap.utils.toArray<HTMLElement>(".project-img").forEach((img) => {
+      gsap.utils.toArray<HTMLElement>(".project-img").forEach((img, i) => {
+        // the LANDED photo is the RP hero: it appears at rest inside the
+        // +1.93s visibility gate (heroIn prop → ProjectView) — the flight
+        // there is chrome's, not the image's; every other photo keeps the
+        // generic scroll-in
+        if (i === startIdx) {
+          gsap.set(img, { opacity: 1, scale: 1 })
+          return
+        }
         gsap.fromTo(img, { opacity: 0, scale: 1.08 }, {
           opacity: 1,
           scale: 1,
@@ -691,12 +786,14 @@ export default function App() {
         start: "top top",
         end: "bottom bottom",
         onUpdate: (self) => {
-          const v = 1 + self.progress * (imgs.length - 1)
-          projectOdomRef.current?.raw(v)
           const intIdx = Math.round(self.progress * (imgs.length - 1))
           if (intIdx !== projectIdxRef.current) {
             projectIdxRef.current = intIdx
             setProjectIndex(intIdx)
+            // RP scroll grammar: each crossing tweens the digits toward
+            // the target (0.8s power2.out inside Odometer.to) — not a
+            // per-frame raw write
+            projectOdomRef.current?.to(intIdx + 1)
             // keep the address in sync without spamming history
             navReplace(`#/p/${slug}/${intIdx + 1}`)
           }
@@ -722,10 +819,45 @@ export default function App() {
 
   function openProject(wp: WallPhoto) {
     setHoveredWP(null)
+    // decode-warm the landing neighborhood (hero ±1) — each 2560px decode
+    // pre-absorbed is one less stall on the entry scroll
+    ;[wp.index - 1, wp.index, wp.index + 1].forEach((i) => {
+      const p = wp.series.photos[i]
+      if (p) new Image().src = p.full
+    })
+    // RP decompiled grammar (lazy816 onClick): the route push and the
+    // engine's selection are the SAME TICK — start the flight and flip
+    // the route in one beat. The overlay's chrome beats (0.4/0.6s) run
+    // while the plane flies; the 1.93s hero pop lands on the fully
+    // grown plane (flight done ≈1.85s).
+    if (WALL_FLY && webglOk && galleryRef.current)
+      galleryRef.current.flyTo(wp)
     nav(`#/p/${wp.series.slug}/${wp.index + 1}`)
   }
   function closeProject() {
-    nav(mainHref(route.cat, lastMainModeRef.current))
+    // RP [slug] CLOSE (decompiled): scrolled → 1.13s power2.inOut glide
+    // to top, THEN the duration-0 swap — hero hidden, canvas visible,
+    // route back, active→-1 in the same beat. The active reset is what
+    // fires the engine's YOYO reverse (unfly): the hero plane shrinks
+    // back into its slot while the others fly home — the wall re-forms
+    // itself. At top → swap immediately.
+    if (closingRef.current) return
+    closingRef.current = true
+    const swap = () => {
+      setCanvasRetired(false)
+      galleryRef.current?.unfly()
+      nav(mainHref(route.cat, lastMainModeRef.current))
+      closingRef.current = false
+    }
+    if (window.scrollY < 2) {
+      swap()
+      return
+    }
+    lenisRef.current?.scrollTo(0, {
+      duration: 1.13,
+      easing: (t) => (t < 0.5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) / 2),
+    })
+    window.setTimeout(swap, 1150) // glide + ε — the hard-cut landing beat
   }
   function goToProjectImage(i: number) {
     if (projectSeries) nav(`#/p/${projectSeries.slug}/${i + 1}`)
@@ -823,6 +955,41 @@ export default function App() {
 
       <Cursor />
 
+      {/* ── PERSISTENT WALL (RP webglWrapper grammar, 2026-08) ────────
+          Mounted at the ROOT for the whole session — project routes NEVER
+          unmount it: the project overlay rises over the living wall, the
+          first scroll flips `retired` (visibility:hidden, duration 0) and
+          the close swap flips it back. `active` is false on project/info,
+          so the engine idles at near-zero cost behind the overlay.
+          Boundary: a gallery crash with no WebGL fallback degrades to a
+          transparent overlay — the masonry (its fallback here) is only
+          rendered for no-WebGL devices in the main view. */}
+      {webglOk && (
+        <ErrorBoundary fallback={null}>
+          <Suspense fallback={null}>
+            <WebGLGallery
+              ref={galleryRef}
+              active={view === "main" && !infoOpen}
+              infoOpen={infoOpen}
+              retired={view === "project" && canvasRetired}
+              listMode={mode === "list"}
+              pool={pool}
+              isDark={isDark}
+              onHover={hoverWP}
+              onSeq={(n) => footerOdomRef.current?.to(n)}
+              onResetScroll={() => {
+                // the wall already reset its own virtual position to top
+                // (instant, at re-seed) — sync the window scroll to match
+                // (page is locked; zero visual impact) + odometer back to 1
+                lenisRef.current?.scrollTo(0, { immediate: true })
+                footerOdomRef.current?.to(1)
+              }}
+              onPick={openProject}
+            />
+          </Suspense>
+        </ErrorBoundary>
+      )}
+
       {/* ── INTRO · RP loading curtain ─────────────────────────────── */}
       {!introDone && (
         <div
@@ -864,30 +1031,26 @@ export default function App() {
                 minWidth: 0,
               }}
             >
-              {/* RP introText (layout.js): small uppercase lines above the
-                title, chars revealed by pure visibility stagger (.045,
-                delay .5 — no y movement) — added per user request (C) */}
-              <div className="intro-sub">
-                <Chars
-                  text="STREET — SCENERY — LIVE"
-                  charStyle={{
-                    ...DISPLAY,
-                    fontSize: "clamp(11px, 1.1vw, 14px)",
-                    letterSpacing: "0.14em",
-                    lineHeight: 1.4,
-                    color: fg,
-                  }}
-                />
-                <Chars
-                  text="PHOTOGRAPHY PORTFOLIO 2026"
-                  charStyle={{
-                    ...DISPLAY,
-                    fontSize: "clamp(11px, 1.1vw, 14px)",
-                    letterSpacing: "0.14em",
-                    lineHeight: 1.4,
-                    color: fg,
-                  }}
-                />
+              {/* Intro sub-stack (user mock 2026-08): two small uppercase
+                lines above the title — categories / tagline, muted. The
+                mock's third line ("SPIKE HU") was dropped: it duplicated
+                the big title right below (user request). Chars rise out
+                of Chars' own overflow mask with the title's grammar. */}
+              <div
+                className="intro-sub"
+                style={{
+                  display: "flex",
+                  flexDirection: "column",
+                  alignItems: "flex-start",
+                  gap: 12,
+                }}
+              >
+                <div className="intro-line" style={{ opacity: 0.45 }}>
+                  <Chars text="STREET / SCENERY / LIVE" charStyle={subChar} />
+                </div>
+                <div className="intro-line" style={{ opacity: 0.45 }}>
+                  <Chars text="PHOTOGRAPHY PORTFOLIO 2026" charStyle={subChar} />
+                </div>
               </div>
               <div
                 style={{
@@ -1046,38 +1209,10 @@ export default function App() {
             }}
           />
 
-          {/* Gallery stays mounted for the whole main view — overview AND
-              list now (the filmstrip is in-canvas). `active` is false only
-              for project/info; list↔overview mode flips trigger the RP view
-              transition inside the gallery. Boundary: a gallery crash
-              degrades to the DOM masonry instead of a white page. */}
-          {webglOk ? (
-            <ErrorBoundary fallback={masonry}>
-              <Suspense fallback={null}>
-                <WebGLGallery
-                  ref={galleryRef}
-                  active={view === "main" && !infoOpen}
-                  infoOpen={infoOpen}
-                  listMode={mode === "list"}
-                  pool={pool}
-                  isDark={isDark}
-                  onHover={hoverWP}
-                  onSeq={(n) => footerOdomRef.current?.to(n)}
-                  onResetScroll={() => {
-                    // the wall already reset its own virtual position to top
-                    // (instant, at re-seed) — sync the window scroll to match
-                    // (page is locked; zero visual impact) + odometer back to 1
-                    lenisRef.current?.scrollTo(0, { immediate: true })
-                    footerOdomRef.current?.to(1)
-                  }}
-                  onPick={openProject}
-                />
-              </Suspense>
-            </ErrorBoundary>
-          ) : (
-            /* DOM masonry fallback (no WebGL / reduced motion) */
-            masonry
-          )}
+          {/* DOM masonry fallback (no WebGL / reduced motion) — the WebGL
+              gallery itself lives at the ROOT now (persistent, RP
+              webglWrapper grammar) and survives project routes */}
+          {!webglOk && masonry}
 
           {/* ── Footer ───────────────────────────────────────────────── */}
           <footer
@@ -1167,8 +1302,8 @@ export default function App() {
           projectIndex={projectIndex}
           projectRef={projectRef}
           projectOdomRef={projectOdomRef}
+          heroIn={pvHeroIn}
           fg={fg}
-          bg={bg}
           isDark={isDark}
           cat={route.cat}
           mode={mode}
