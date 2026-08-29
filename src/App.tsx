@@ -287,7 +287,7 @@ export default function App() {
   // 1.4s glide tween is the info-exit path only.)
   useEffect(() => {
     if (view === "main" && mode === "overview") {
-      lenisRef.current?.scrollTo(0, { immediate: true })
+      lenisRef.current?.scrollTo(0, { immediate: true, force: true })
       footerOdomRef.current?.to(1)
     }
   }, [view, mode])
@@ -369,7 +369,7 @@ export default function App() {
     }
     // back-at-top state, same as onResetScroll (page is locked in
     // overview — instant, zero visual impact; odometer reads 01)
-    lenisRef.current?.scrollTo(0, { immediate: true })
+    lenisRef.current?.scrollTo(0, { immediate: true, force: true })
     footerOdomRef.current?.to(1)
   }, [])
 
@@ -749,12 +749,18 @@ export default function App() {
     const lenis = lenisRef.current
     const imgs = projectImages
     const slug = projectSeries.slug
-    // deep link (#/p/:series/:n) → land on the routed photo, clamped
+    // deep link (#/p/:series/:n) → land on the routed photo, clamped.
+    // force: the entry beat has lenis STOPPED until the hero gate (1.93s)
+    // — without it lenis silently refuses the landing scroll and the view
+    // opens at photo 1 (the "落到第一章" bug, lenis.mjs:755).
     const startIdx = Math.min(
       Math.max(0, routePhotoRef.current - 1),
       imgs.length - 1,
     )
-    lenis?.scrollTo(startIdx * window.innerHeight, { immediate: true })
+    lenis?.scrollTo(startIdx * window.innerHeight, {
+      immediate: true,
+      force: true,
+    })
     projectIdxRef.current = startIdx
     setProjectIndex(startIdx)
     projectOdomRef.current?.raw(startIdx + 1)
@@ -835,29 +841,18 @@ export default function App() {
     nav(`#/p/${wp.series.slug}/${wp.index + 1}`)
   }
   function closeProject() {
-    // RP [slug] CLOSE (decompiled): scrolled → 1.13s power2.inOut glide
-    // to top, THEN the duration-0 swap — hero hidden, canvas visible,
-    // route back, active→-1 in the same beat. The active reset is what
-    // fires the engine's YOYO reverse (unfly): the hero plane shrinks
-    // back into its slot while the others fly home — the wall re-forms
-    // itself. At top → swap immediately.
+    // Duration-0 swap from the SELECTED photo (user request 2026-08-29):
+    // canvas visible + unfly (the yoyo reverse re-forms the wall) + route
+    // back, one beat. Documented deviation from RP: RP glides the shared
+    // scroll axis to top first ONLY because its wall reads window scroll —
+    // ours keeps its own conveyor (wallY) and re-forms where it was, so
+    // the glide would just scroll the list under the user.
     if (closingRef.current) return
     closingRef.current = true
-    const swap = () => {
-      setCanvasRetired(false)
-      galleryRef.current?.unfly()
-      nav(mainHref(route.cat, lastMainModeRef.current))
-      closingRef.current = false
-    }
-    if (window.scrollY < 2) {
-      swap()
-      return
-    }
-    lenisRef.current?.scrollTo(0, {
-      duration: 1.13,
-      easing: (t) => (t < 0.5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) / 2),
-    })
-    window.setTimeout(swap, 1150) // glide + ε — the hard-cut landing beat
+    setCanvasRetired(false)
+    galleryRef.current?.unfly()
+    nav(mainHref(route.cat, lastMainModeRef.current))
+    closingRef.current = false
   }
   function goToProjectImage(i: number) {
     if (projectSeries) nav(`#/p/${projectSeries.slug}/${i + 1}`)
@@ -981,7 +976,7 @@ export default function App() {
                 // the wall already reset its own virtual position to top
                 // (instant, at re-seed) — sync the window scroll to match
                 // (page is locked; zero visual impact) + odometer back to 1
-                lenisRef.current?.scrollTo(0, { immediate: true })
+                lenisRef.current?.scrollTo(0, { immediate: true, force: true })
                 footerOdomRef.current?.to(1)
               }}
               onPick={openProject}
@@ -1303,6 +1298,7 @@ export default function App() {
           projectRef={projectRef}
           projectOdomRef={projectOdomRef}
           heroIn={pvHeroIn}
+          landingPhoto={route.photo}
           fg={fg}
           isDark={isDark}
           cat={route.cat}

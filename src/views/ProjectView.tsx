@@ -1,4 +1,4 @@
-import { memo, useEffect, useLayoutEffect, useRef, useState } from "react"
+import { memo, useEffect, useLayoutEffect, useRef } from "react"
 import gsap from "gsap"
 import type { Mode } from "../router"
 import type { CatFilter, Photo, Series } from "../shared"
@@ -65,6 +65,7 @@ export default function ProjectView({
   projectRef,
   projectOdomRef,
   heroIn,
+  landingPhoto,
   fg,
   isDark,
   cat,
@@ -79,6 +80,10 @@ export default function ProjectView({
   projectRef: React.RefObject<HTMLDivElement | null>
   projectOdomRef: React.RefObject<OdometerHandle | null>
   heroIn: boolean
+  /** the entry photo (1-based, route.photo) — the visibility-gated hero.
+   *  Stable for the whole visit: the scrub's replaceState never fires
+   *  hashchange, so route.photo only changes on real navigations. */
+  landingPhoto: number
   fg: string
   isDark: boolean
   cat: CatFilter
@@ -89,8 +94,11 @@ export default function ProjectView({
   onToggleTheme: () => void
 }) {
   const projectImages = projectSeries.photos
-  // the landed section = the RP hero (cover): App reveals it at +1.93s
-  const [landed] = useState(projectIndex)
+  // the landed section = the RP hero (cover): App reveals it at +1.93s.
+  // NOT captured from projectIndex — that prop lags one commit on entry
+  // (App's setProjectIndex lands after the first render), which hid the
+  // wrong section on deep links with photo > 1.
+  const landedIdx = Math.max(0, landingPhoto - 1)
   const rootRef = useRef<HTMLDivElement>(null)
 
   // Escape goes back to the wall — mirrors the nav [ CLOSE ] button.
@@ -176,7 +184,7 @@ export default function ProjectView({
               position: "relative",
               // RP singleWrapper is TRANSPARENT — the persistent wall
               // shows through until the first scroll retires it
-              visibility: i === landed && !heroIn ? "hidden" : "visible",
+              visibility: i === landedIdx && !heroIn ? "hidden" : "visible",
             }}
           >
             <ProjectImg
