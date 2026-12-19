@@ -1,7 +1,7 @@
 // Photo manifest builder — public/photos/ web fulls are the source of
-// truth (regenerated 2026-10 from photo/ originals via raw-to-full.mjs;
-// raw-to-full owns the photo SET + clarity standard, this script derives
-// thumbs + manifest and never re-encodes fulls).
+// truth for the photo SET + clarity standard (see scripts/SPEC.md);
+// raw-to-full.mjs is a retired one-off importer and nothing re-reads
+// photo/. This script derives thumbs + manifest and never re-encodes fulls.
 //
 // Usage: pnpm photos
 //   - full:  <slug>-<NN>-f-<hash>.webp  = canonical photo (NEVER touched)

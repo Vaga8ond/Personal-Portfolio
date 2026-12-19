@@ -1,3 +1,11 @@
+---
+id: animation-grammar
+type: module-design
+status: draft
+title: RP animation grammar (richardprescott.com replication)
+parent: portfolio-architecture
+---
+
 # Spec: RP (richardprescott.com) Animation Replication — Phases 0–6
 
 Work under review: uncommitted working-tree changes vs HEAD (5c42da7).
