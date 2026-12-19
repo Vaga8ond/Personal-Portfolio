@@ -53,7 +53,7 @@ export function useIntroCurtain({
     const t0 = performance.now()
     // 2s floor (user request): the counter stays legible even when the
     // full-thumb fetch completes instantly (cached / dev). On a cold
-    // network the 74-thumb progress itself stretches the wait instead.
+    // network the every-thumb progress itself stretches the wait instead.
     const MIN_WAIT = 2000
 
     // StrictMode double-run / unmount latch: image onloads keep firing

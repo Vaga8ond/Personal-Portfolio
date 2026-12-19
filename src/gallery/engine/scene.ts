@@ -59,7 +59,7 @@ export function createScene(deps: EngineDeps, S: EngineState): SceneSystem {
     // vertex shader, so each photo needs a real vertex GRID — a 1-segment
     // plane (4 verts) can only linearly interpolate the cos() profile,
     // which reads as rigid slabs sliding in z ("长方体形变"), not as a
-    // curved surface. 289 verts × 36 planes ≈ 10k verts — negligible.
+    // curved surface. 289 verts × SLOT_COUNT planes ≈ 27k verts — negligible.
     const geo = new THREE.PlaneGeometry(1, 1, 16, 16)
     const shared = createSharedUniforms(vw, vh)
     const dispTex = makeDispTex()

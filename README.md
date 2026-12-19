@@ -22,7 +22,7 @@ An infinite, scroll-driven photography portfolio. The gallery is a Three.js plan
 
 ## Features
 
-- **Conveyor gallery** — 36 planes on a 4-column curved layout with true aspect ratios (no distortion, no overlap); planes scrolling off re-enter bound to the next photo of the lap.
+- **Conveyor gallery** — a 92-plane pool (4 columns × 23 rows; 2–4 columns responsive) on a curved layout with true aspect ratios (no distortion, no overlap); planes scrolling off re-enter bound to the next photo of the lap.
 - **RP-faithful motion system** — intro chip → sequential stack pop, overview/list spatial morphs, filter switches with one 1.4s clock (all timing decompiled from the reference; spec in `docs/animation-spec.md`).
 - **Real-progress preloader** — the counter can never outrun actual bytes: progress is clamped to the first-lap thumbs the wall itself will bind.
 - **Raycast interaction** — hover for a floating series card; click deep-links into the series at that exact photo.

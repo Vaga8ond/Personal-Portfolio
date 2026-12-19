@@ -280,7 +280,7 @@ export function createLoop(
       // idle early-out (perf): when the gallery is INACTIVE, nothing
       // changed since the last render (S.dirty), the boot fades are done
       // (firstFrames/S.transitioning) and no wave owns the planes — the
-      // whole 36-plane math loop is skipped, not just the render.
+      // whole SLOT_COUNT-plane math loop is skipped, not just the render.
       // Everything that must keep draining while hidden stays OUTSIDE
       // this gate: upload-queue drain, hover reset, prefetch, the
       // activation/mode-edge checks above (they all require active /
