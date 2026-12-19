@@ -6,13 +6,12 @@ title: RP animation grammar (richardprescott.com replication)
 parent: portfolio-architecture
 ---
 
-# Spec: RP (richardprescott.com) Animation Replication — Phases 0–6
+# Spec: RP (richardprescott.com) Animation Replication — Phases 0–8
 
-Work under review: uncommitted working-tree changes vs HEAD (5c42da7).
-Files: src/App.tsx, src/WebGLGallery.tsx, src/index.css, RULES.md (new).
+Status (2026-12-19): all phases below are landed (committed through 2026-08). Paths have moved since the draft — `src/App.tsx` → `src/app/*`, `src/WebGLGallery.tsx` → `src/gallery/WebGLGallery.tsx` + `src/gallery/engine/*`; `RULES.md` is at the repo root. Current-tense lines were re-pointed at the 92-plane pool (`SLOT_COUNT = 4 × ROWS`, desktop cap 90); figures inside dated entries (e.g. "35/36") are from the 36-plane era and left as recorded. This file is the wall's animation grammar of record (spec `animation-grammar`); the engine's module split is specified in `src/gallery/engine/SPEC.md`.
 
 ## Phase 0 — Shader foundation
-- Dual shader injection via onBeforeCompile on MeshBasicMaterial (all 36 planes).
+- Dual shader injection via onBeforeCompile on MeshBasicMaterial (the whole fixed plane pool — `SLOT_COUNT` planes).
 - Vertex channels: curtain bend `z += cos(pos.y/uViewport.y * PI * 1.8) * uSpeed`; curl wave `z += sin(pos.y/uViewport.y*PI + uTime) * 2.0 * uCurl`; ripple `x += cos(pos.y + uTime*5.0) * 0.3 * uAnim`; idle breathing `z += cos(position.y + uTime) * uBreath`.
 - Fragment: CoverUV cover-fit (aspect-safe morphing) + displacement liquid hover: two textures sampled at pos1/pos2 with rotation(±45°/-135°) * disp * 0.6, mixed by uHover; displacement = 128² code-generated value-noise DataTexture (no external asset).
 - Identity at rest: all new uniforms 0 → rendering byte-identical to plain material.
@@ -39,11 +38,11 @@ Files: src/App.tsx, src/WebGLGallery.tsx, src/index.css, RULES.md (new).
 - Odometer bottom-right, 3 columns overflow hidden: hundreds [0,1]; tens/ones 20-digit strips (0-9 twice); progress drives translateY scrolling (0.35s power2.inOut per step); optional gradient mask; mechanical scroll, never jump.
 - Optional small photo chip (150×45 first BEIJING thumb, opacity 0.009→1 late).
 - Mobile ≤600px: title hidden, centered logo fade, [000%] text counter.
-- REAL progress from texture preloads (device-tier 20/28/36). P=1 AND min-wait 0.8s → odometer settles 100 → 0.25s hold → intro fades 0.45s power2.inOut → display none; wall already rendered behind; no white flash.
-- Fast repeat visits: smooth fast-forward single tween. Deep-link non-overview: reveal at P=1 without waiting wall first-fill. prefers-reduced-motion: static, no char/odometer tweens. Clean dispose.
+- REAL progress from preloading every wall thumb (85 today; the device-tier 20/28/36 caps are gone). P=1 AND min-wait 2s (user request; was 0.8s) → odometer settles 100 → 0.4s hold → intro fades 0.45s → display none; wall already rendered behind; no white flash.
+- Fast repeat visits: smooth fast-forward single tween. Deep-link non-overview: reveal at P=1 without waiting wall first-fill (moot on load since `forceOverviewOnLoad` — every load lands on overview, deep links are session-only). prefers-reduced-motion: static, no char/odometer tweens. Clean dispose.
 
 ## Phase 3 — WebGL list (horizontal filmstrip)
-- Same canvas, same 36 planes; list = single horizontal row, y=0 centered, cumulative x by width + GAP; first photo flush to −viewportW/2 + SIDE_MARGIN.
+- Same canvas, same plane pool; list = single horizontal row, y=0 centered, cumulative x by width + GAP; first photo flush to −viewportW/2 + SIDE_MARGIN.
 - Size rhythm: 0.96×colW landscape (ar≥1.1) / 0.77×colW row photos — big–small–big (RP 0.79/0.66 desktop); z=0, no ROW_Z_JITTER/COL_OFFSETS in list.
 - Scroll: SAME input pipeline + A field; wallX -= A×unit; bidirectional wrap re-append carrying next lap photo (horizontal conveyor); momentum inherent.
 - Bend axis swap in list: vertical axis — function of x/uViewport.x (RP original); single uniform switch, no material rebuild.
@@ -61,7 +60,7 @@ Files: src/App.tsx, src/WebGLGallery.tsx, src/index.css, RULES.md (new).
 - Entrants revive INSTANTLY opaque (`visible=true, uOpacity=1`) at the right-edge park — RP parks every hidden photo at +I.width; all entrants fly in right→left with the conveyor.
 - `uProgress→0` (1s linear) = idle z-wave ramp (amplitude 0.027 — our permanently-on uBreath equivalent); NO extra shader motion in the filter switch.
 - Slot-size modulation when filter≠all (f(.66/.79) vs .77–.96, `w` prop unresolved) — found in source, NOT yet replicated (open item).
-- Plane-pool artifact (desktop: 35/36 planes in row): borrowed carriers exit with an OFFSCREEN PROBE — freeze at the fully-invisible threshold, teleport to +vw park, instant rebind, entry with all remaining time; lands with everyone at ~1.9s.
+- Plane-pool artifact (desktop, 36-plane era: 35/36 planes in row): borrowed carriers exit with an OFFSCREEN PROBE — freeze at the fully-invisible threshold, teleport to +vw park, instant rebind, entry with all remaining time; lands with everyone at ~1.9s.
 - Rapid clicks: killRequeue (position/scale/uResolution/uAnim/material tweens; invisible planes opacity-restored; requeueGen++ invalidates stale probe callbacks), reclassify vs CURRENT want/wp, re-run.
 - `bindPlane(mesh, wp, instant)` — instant skips the firstLoad fade + swap fuse (offscreen rebinds opaque instantly, RP parity). prevMap captured BEFORE assignment — the swap fuse is now actually reachable (was dead code: it compared mat.map after overwriting it).
 
@@ -103,7 +102,7 @@ Files: src/App.tsx, src/WebGLGallery.tsx, src/index.css, RULES.md (new).
 - All UI copy English / uppercase display style.
 - R1: tsc --noEmit + pnpm build green + real behavior verified in dev before git.
 - R4 for any shader change (chunk-source verification, macro two-state check, console sweep).
-- Performance check: 36×289 verts + liquid fragment + always-on render on mobile; downgrade paths if needed.
+- Performance check: SLOT_COUNT×289 verts (92×289 today) + liquid fragment + always-on render on mobile; downgrade paths if needed.
 
 ## Phase 7 — RP header (nav) grammar (decompiled layout.js + CSS module, 2026-08-22)
 - Source: layout.js（线上 md5 与 .scratch 存档一致 — site unchanged; fresh initial chunks archived .scratch/fresh-20260821/, local only; 138-*.js ≠ wall chunk）
